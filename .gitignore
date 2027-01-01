@@ -1,0 +1,38 @@
+# Android / Gradle
+*.iml
+.gradle/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# IDE / SO
+.idea/
+.DS_Store
+*.log
+
+# Artefatos gerados (o APK vem do GitHub Actions)
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+bin/
+gen/
+out/
+app/release/
+app/debug/
+
+# Código-fonte NÃO vai zipado para o repositório
+*.zip
+
+# Segredos e assinatura — nunca commitar
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
