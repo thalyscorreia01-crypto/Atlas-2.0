@@ -20,8 +20,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlasfinance.app.data.local.entity.DebtEntity
 import com.atlasfinance.app.data.local.entity.GoalEntity
 import com.atlasfinance.app.ui.theme.*
+import com.atlasfinance.app.util.FinanceInsights
 import com.atlasfinance.app.util.Money
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
 import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,7 +73,11 @@ fun PlanningScreen(viewModel: PlanningViewModel = viewModel()) {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(goals) { goal ->
-                            GoalCard(goal, currency, onDelete = { viewModel.deleteGoal(goal) })
+                            GoalCard(
+                                goal, currency,
+                                onDelete = { viewModel.deleteGoal(goal) },
+                                onAddAmount = { amount -> viewModel.addToGoal(goal, amount) }
+                            )
                         }
                     }
                 }
@@ -93,8 +99,8 @@ fun PlanningScreen(viewModel: PlanningViewModel = viewModel()) {
     }
 
     if (showAddGoal) {
-        AddGoalDialog(onDismiss = { showAddGoal = false }) { title, target ->
-            viewModel.addGoal(title, target)
+        AddGoalDialog(onDismiss = { showAddGoal = false }) { title, target, months ->
+            viewModel.addGoal(title, target, months)
             showAddGoal = false
         }
     }
@@ -118,8 +124,15 @@ private fun EmptyState(message: String) {
 }
 
 @Composable
-private fun GoalCard(goal: GoalEntity, currency: NumberFormat, onDelete: () -> Unit) {
+private fun GoalCard(
+    goal: GoalEntity,
+    currency: NumberFormat,
+    onDelete: () -> Unit,
+    onAddAmount: (Double) -> Unit
+) {
     val progress = if (goal.targetAmount > 0) (goal.currentAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f) else 0f
+    val forecast = FinanceInsights.goalForecast(goal)
+    var showAddAmount by remember { mutableStateOf(false) }
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = AtlasCard),
@@ -143,7 +156,86 @@ private fun GoalCard(goal: GoalEntity, currency: NumberFormat, onDelete: () -> U
                 style = MaterialTheme.typography.bodySmall,
                 color = AtlasTextSecondary
             )
+            Spacer(Modifier.height(6.dp))
+            if (forecast.remaining <= 0) {
+                Text(
+                    "🏆 Meta alcançada!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AtlasGreen,
+                    fontWeight = FontWeight.Bold
+                )
+            } else if (forecast.perWeek != null && forecast.weeksLeft != null) {
+                val deadlineText = goal.deadline?.let {
+                    SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR")).format(it)
+                } ?: ""
+                Text(
+                    "Faltam ${currency.format(forecast.remaining)} em ${forecast.weeksLeft} semanas " +
+                        "(até $deadlineText): guarde ${currency.format(forecast.perWeek)}/semana " +
+                        "(${currency.format(forecast.perMonth ?: 0.0)}/mês).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AtlasCyan
+                )
+                Text(
+                    if (forecast.onTrack == true) {
+                        "Ritmo atual: ${currency.format(forecast.pacePerWeek)}/semana — você está no caminho ✓"
+                    } else {
+                        "Ritmo atual: ${currency.format(forecast.pacePerWeek)}/semana — abaixo do necessário, acelera um pouco."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (forecast.onTrack == true) AtlasGreen else AtlasOrange
+                )
+            } else {
+                Text(
+                    "Faltam ${currency.format(forecast.remaining)}. " +
+                        "Ritmo atual: ${currency.format(forecast.pacePerWeek)}/semana. " +
+                        "Crie a meta com prazo para ver quanto guardar por semana.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AtlasTextSecondary
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { showAddAmount = true },
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = AtlasGreen)
+            ) {
+                Text("Adicionar aporte")
+            }
         }
+    }
+    if (showAddAmount) {
+        var amountText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddAmount = false },
+            containerColor = AtlasCard,
+            title = { Text("Aporte em ${goal.title}", color = AtlasTextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it.filter { c -> c.isDigit() || c == ',' || c == '.' } },
+                    label = { Text("Valor guardado (R$)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    colors = fieldColors()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val amount = Money.parseBrl(amountText)
+                    if (amount != null && amount != 0.0) {
+                        onAddAmount(amount)
+                        showAddAmount = false
+                    }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = AtlasGreen)) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAddAmount = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = AtlasTextSecondary)
+                ) { Text("Cancelar") }
+            }
+        )
     }
 }
 
@@ -170,9 +262,10 @@ private fun DebtCard(debt: DebtEntity, currency: NumberFormat, onDelete: () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddGoalDialog(onDismiss: () -> Unit, onConfirm: (String, Double) -> Unit) {
+private fun AddGoalDialog(onDismiss: () -> Unit, onConfirm: (String, Double, Int?) -> Unit) {
     var title by remember { mutableStateOf("") }
     var target by remember { mutableStateOf("") }
+    var months by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = AtlasCard,
@@ -181,12 +274,15 @@ private fun AddGoalDialog(onDismiss: () -> Unit, onConfirm: (String, Double) -> 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Título da meta") }, singleLine = true, colors = fieldColors())
                 OutlinedTextField(value = target, onValueChange = { target = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, label = { Text("Valor alvo (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, colors = fieldColors())
+                OutlinedTextField(value = months, onValueChange = { months = it.filter { c -> c.isDigit() } }, label = { Text("Prazo em meses (opcional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, colors = fieldColors())
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 val t = Money.parseBrl(target)
-                if (title.isNotBlank() && t != null && t > 0) onConfirm(title, t)
+                if (title.isNotBlank() && t != null && t > 0) {
+                    onConfirm(title, t, months.toIntOrNull())
+                }
             }, colors = ButtonDefaults.textButtonColors(contentColor = AtlasGreen)) { Text("Criar") }
         },
         dismissButton = {

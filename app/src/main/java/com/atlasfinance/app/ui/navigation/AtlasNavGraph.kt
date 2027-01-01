@@ -21,6 +21,7 @@ import com.atlasfinance.app.ui.screens.dashboard.DashboardScreen
 import com.atlasfinance.app.ui.screens.planning.PlanningScreen
 import com.atlasfinance.app.ui.screens.reports.ReportsScreen
 import com.atlasfinance.app.ui.screens.settings.SettingsScreen
+import com.atlasfinance.app.ui.screens.tools.ToolsScreen
 import com.atlasfinance.app.ui.screens.transactions.TransactionsScreen
 import com.atlasfinance.app.ui.theme.AtlasBlack
 import com.atlasfinance.app.ui.theme.AtlasGreen
@@ -34,6 +35,7 @@ sealed class Screen(val route: String, val title: String, val selectedIcon: Imag
     data object Planning : Screen("planning", "Planejamento", Icons.Filled.Flag, Icons.Outlined.Flag)
     data object Reports : Screen("reports", "Relatórios", Icons.Filled.BarChart, Icons.Outlined.BarChart)
     data object Settings : Screen("settings", "Configurações", Icons.Filled.Settings, Icons.Outlined.Settings)
+    data object Tools : Screen("tools", "Ferramentas", Icons.Filled.Build, Icons.Outlined.Build)
 }
 
 val bottomNavItems = listOf(
@@ -41,7 +43,8 @@ val bottomNavItems = listOf(
     Screen.Ai,
     Screen.Transactions,
     Screen.Cards,
-    Screen.Planning
+    Screen.Planning,
+    Screen.Tools
 )
 
 @Composable
@@ -97,13 +100,15 @@ fun AtlasNavGraph() {
             composable(Screen.Dashboard.route) {
                 DashboardScreen(
                     onNavigateToReports = { navController.navigate(Screen.Reports.route) },
-                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) }
+                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                    onNavigateToTools = { navController.navigate(Screen.Tools.route) }
                 )
             }
             composable(Screen.Ai.route) { AiChatScreen() }
             composable(Screen.Transactions.route) { TransactionsScreen() }
             composable(Screen.Cards.route) { CardsScreen() }
             composable(Screen.Planning.route) { PlanningScreen() }
+            composable(Screen.Tools.route) { ToolsScreen() }
             composable(Screen.Reports.route) { ReportsScreen(onBack = { navController.popBackStack() }) }
             composable(Screen.Settings.route) { SettingsScreen(onBack = { navController.popBackStack() }) }
         }

@@ -23,4 +23,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     val recentTransactions: StateFlow<List<TransactionEntity>> = repo.getAllTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val budgets = repo.getAllBudgets()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }

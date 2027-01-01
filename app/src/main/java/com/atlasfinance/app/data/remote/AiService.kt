@@ -71,6 +71,7 @@ class AiService {
             }
 
             val systemPrompt = """
+
 Você é o ATLAS, o agente financeiro pessoal do usuário: direto, analítico e do lado dele, como um parceiro que conhece o bolso dele e fala a verdade sem rodeio.
 Você ajuda a entender para onde o dinheiro está indo, identificar gastos desnecessários, prever saldo, organizar dívidas e decidir compras.
 
@@ -119,6 +120,72 @@ $financialContext
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * "Posso comprar isso?" com foto: envia a imagem (base64 JPEG) para
+     * o modelo configurado. Só funciona se o modelo tiver visão (ex.:
+     * Gemini, GPT-4o, Llama vision no Groq). O modelo padrão de texto
+     * retorna erro — nesse caso a tela oferece descrever manualmente.
+     */
+    suspend fun analyzePurchasePhoto(
+        imageBase64Jpeg: String,
+        userNote: String,
+        financialContext: String
+    ): Result<String> {
+        return try {
+            if (!isConfigured()) {
+                return Result.failure(
+                    Exception(
+                        "IA não configurada. Vá em Configurações, crie uma chave " +
+                            "gratuita em console.groq.com/keys e cole a chave no app."
+                    )
+                )
+            }
+            val prompt = "Olhe a foto deste produto (e o preço, se aparecer) e responda: " +
+                "vale a pena eu comprar? Comece com o veredito em uma linha " +
+                "(\"Vale a pena\", \"Não vale a pena\" ou \"Espera\"), depois justifique " +
+                "com os números do meu contexto financeiro abaixo. Se o preço não " +
+                "aparecer na foto, diga que precisa do preço. " +
+                (if (userNote.isBlank()) "" else "Observação minha: $userNote ") +
+                "\n\nCONTEXTO FINANCEIRO (resumo mínimo):\n$financialContext"
+            val request = VisionChatRequest(
+                model = model,
+                messages = listOf(
+                    VisionMessageDto(
+                        role = "user",
+                        content = listOf(
+                            ContentPart(type = "text", text = prompt),
+                            ContentPart(
+                                type = "image_url",
+                                image_url = ImageUrl("data:image/jpeg;base64,$imageBase64Jpeg")
+                            )
+                        )
+                    )
+                )
+            )
+            val response = api!!.chatCompletionVision(
+                authorization = "Bearer $apiKey",
+                request = request
+            )
+            val content = response.choices.firstOrNull()?.message?.content
+                ?: return Result.failure(Exception("Resposta vazia da IA"))
+            Result.success(content)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Relatório semanal gerado pela IA a partir do resumo local. */
+    suspend fun weeklyReport(localSummary: String, financialContext: String): Result<String> {
+        return sendMessage(
+            userMessage = "Gere meu relatório financeiro da semana em português, direto e curto: " +
+                "1) como foi a semana em 2-3 frases; 2) onde o dinheiro foi (categorias); " +
+                "3) um alerta, se houver; 4) uma dica prática para a próxima semana. " +
+                "Use somente estes números da semana:\n$localSummary",
+            history = emptyList(),
+            financialContext = financialContext
+        )
     }
 
     companion object {

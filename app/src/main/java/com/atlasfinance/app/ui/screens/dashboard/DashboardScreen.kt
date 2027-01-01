@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlasfinance.app.ui.theme.*
+import com.atlasfinance.app.util.FinanceInsights
+import com.atlasfinance.app.util.Money
 import java.text.NumberFormat
 import java.util.*
 
@@ -30,12 +32,14 @@ import java.util.*
 fun DashboardScreen(
     onNavigateToReports: () -> Unit,
     onNavigateToSettings: () -> Unit,
+    onNavigateToTools: () -> Unit = {},
     viewModel: DashboardViewModel = viewModel()
 ) {
     val balance by viewModel.balance.collectAsState()
     val income by viewModel.income.collectAsState()
     val expense by viewModel.expense.collectAsState()
     val recentTransactions by viewModel.recentTransactions.collectAsState()
+    val budgets by viewModel.budgets.collectAsState()
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     Scaffold(
@@ -89,7 +93,11 @@ fun DashboardScreen(
                             .fillMaxWidth()
                             .background(
                                 brush = Brush.linearGradient(
-                                    colors = listOf(Color(0xFF063B2E), Color(0xFF0B2A4A), Color(0xFF2A1454))
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                        Color(0xFF0B2A4A),
+                                        Color(0xFF2A1454)
+                                    )
                                 ),
                                 shape = RoundedCornerShape(20.dp)
                             )
@@ -132,6 +140,80 @@ fun DashboardScreen(
                         color = AtlasRed,
                         icon = Icons.Default.ArrowUpward
                     )
+                }
+            }
+
+
+            item {
+                val daily = FinanceInsights.dailyAllowance(recentTransactions, balance)
+                val forecast = FinanceInsights.monthForecast(recentTransactions, balance)
+                val unusual = FinanceInsights.unusualSpending(recentTransactions)
+                val monthExpenses = FinanceInsights.monthTransactions(recentTransactions)
+                    .filter { it.type == "EXPENSE" }
+                    .groupBy { it.category }
+                    .mapValues { (_, txs) -> txs.sumOf { it.amount } }
+                val overBudget = budgets.filter { budget ->
+                    (monthExpenses[budget.category] ?: 0.0) >= budget.monthlyLimit &&
+                        budget.monthlyLimit > 0
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = AtlasCard)
+                ) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Today, null, tint = AtlasGreen, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Hoje você pode gastar até ${Money.formatBrl(daily)}",
+                                color = if (daily >= 0) AtlasGreen else AtlasRed,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Text(
+                            "Previsão do mês: gasto de ${Money.formatBrl(forecast.projectedExpense)} " +
+                                "e saldo de ${Money.formatBrl(forecast.projectedBalance)} " +
+                                "no ritmo atual (${Money.formatBrl(forecast.dailyPace)}/dia).",
+                            color = AtlasTextSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (forecast.willBeNegative) {
+                            Text(
+                                "⚠ No ritmo atual, o mês fecha apertado/no vermelho.",
+                                color = AtlasOrange,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        unusual.forEach { item ->
+                            Text(
+                                "⚠ Gasto incomum em ${item.category}: " +
+                                    "${Money.formatBrl(item.currentMonth)} este mês " +
+                                    "(${"%.1f".format(item.ratio)}x sua média).",
+                                color = AtlasOrange,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        overBudget.forEach { budget ->
+                            Text(
+                                "⚠ Orçamento de ${budget.category} estourado: " +
+                                    "${Money.formatBrl(monthExpenses[budget.category] ?: 0.0)} " +
+                                    "de ${Money.formatBrl(budget.monthlyLimit)}.",
+                                color = AtlasRed,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        TextButton(onClick = onNavigateToTools) {
+                            Text(
+                                "Relatório semanal, orçamentos e ferramentas →",
+                                color = AtlasCyan
+                            )
+                        }
+                    }
                 }
             }
 

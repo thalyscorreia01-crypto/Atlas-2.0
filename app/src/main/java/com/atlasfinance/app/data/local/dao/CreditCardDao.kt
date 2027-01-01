@@ -17,4 +17,10 @@ interface CreditCardDao {
 
     @Delete
     suspend fun delete(card: CreditCardEntity)
+
+    @Query("DELETE FROM credit_cards")
+    suspend fun deleteAll()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<CreditCardEntity>)
 }

@@ -51,4 +51,10 @@ interface TransactionDao {
         description: String,
         sinceMillis: Long
     ): Int
+
+    @Query("DELETE FROM transactions")
+    suspend fun deleteAll()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<TransactionEntity>)
 }

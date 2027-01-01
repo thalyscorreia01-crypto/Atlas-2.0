@@ -76,6 +76,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    val billRemindersEnabled = settings.billRemindersEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setBillReminders(enabled: Boolean) {
+        viewModelScope.launch { settings.setBillReminders(enabled) }
+    }
+
     fun setNotificationEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settings.setNotificationMonitoring(enabled)

@@ -17,4 +17,10 @@ interface GoalDao {
 
     @Delete
     suspend fun delete(goal: GoalEntity)
+
+    @Query("DELETE FROM goals")
+    suspend fun deleteAll()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<GoalEntity>)
 }

@@ -19,9 +19,29 @@ class PlanningViewModel(application: Application) : AndroidViewModel(application
     val debts = repo.getAllDebts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun addGoal(title: String, target: Double) {
+    fun addGoal(title: String, target: Double, deadlineMonths: Int? = null) {
         viewModelScope.launch {
-            repo.insertGoal(GoalEntity(title = title, targetAmount = target))
+            val deadline = deadlineMonths?.takeIf { it > 0 }?.let { months ->
+                com.atlasfinance.app.util.FinanceInsights.addMonths(
+                    System.currentTimeMillis(), months
+                )
+            }
+            repo.insertGoal(
+                GoalEntity(title = title, targetAmount = target, deadline = deadline)
+            )
+        }
+    }
+
+    /** Adiciona um aporte à meta (atualiza o valor guardado). */
+    fun addToGoal(goal: GoalEntity, amount: Double) {
+        viewModelScope.launch {
+            val newAmount = (goal.currentAmount + amount).coerceAtLeast(0.0)
+            repo.updateGoal(
+                goal.copy(
+                    currentAmount = newAmount,
+                    isCompleted = newAmount >= goal.targetAmount
+                )
+            )
         }
     }
 

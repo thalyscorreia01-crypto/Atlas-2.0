@@ -27,14 +27,20 @@ class AtlasApplication : Application() {
         super.onCreate()
         database = AtlasDatabase.getInstance(this)
         financeRepository = FinanceRepository(
+            database,
             database.transactionDao(),
             database.debtDao(),
             database.creditCardDao(),
             database.goalDao(),
-            database.categoryDao()
+            database.categoryDao(),
+            database.categoryBudgetDao(),
+            database.challengeDao(),
+            database.billDao()
         )
         settingsRepository = SettingsRepository(this)
         aiService = AiService()
+        // Lembrete de fatura (2 dias antes do vencimento) via WorkManager.
+        com.atlasfinance.app.service.ReminderScheduler.schedule(this)
         // Migra chave de API antiga (texto puro) para formato criptografado.
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { settingsRepository.migrateApiKeyIfNeeded() }

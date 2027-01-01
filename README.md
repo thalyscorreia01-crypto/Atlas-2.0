@@ -2,7 +2,7 @@
 
 Assistente financeiro pessoal inteligente, analítico e estratégico para Android.
 
-**Versão:** 1.0.0  
+**Versão:** 1.1.0  
 **Linguagem:** Kotlin  
 **UI:** Jetpack Compose + Material 3 (tema dark vibrante: azul-noite, verde neon, ciano e violeta)  
 **Arquitetura:** MVVM + Room + DataStore + Retrofit  
@@ -48,7 +48,41 @@ Assistente financeiro pessoal inteligente, analítico e estratégico para Androi
 - Ativação do monitoramento de notificações
 - Atalho para permissão de Notification Listener
 
-### 8. Monitoramento de notificações (com limitações)
+### 8. Ferramentas (novo na 1.1.0)
+- **Teto diário de gasto** ("quanto posso gastar hoje") e **previsão de
+  fim de mês** pelo ritmo de gasto, com alerta se o mês fechar no vermelho
+  (também no Dashboard)
+- **Alerta de gasto incomum** por categoria (mês atual vs. média dos
+  3 meses anteriores), no Dashboard, em Ferramentas e por notificação local
+- **Relatório semanal**: resumo dos últimos 7 dias gerado pela IA
+  configurada; sem chave, relatório local por regras
+- **"Posso comprar isso?" com foto**: escolha uma foto do produto/preço;
+  se o modelo de IA tiver visão (Gemini, GPT-4o, Llama vision), a foto é
+  analisada com seu contexto financeiro; sem visão, descreva o produto e
+  o preço e a análise é pelo texto
+- **Lançamento rápido por voz**: "gastei 30 no mercado", "recebi 1.500
+  de salário" (reconhecimento de voz do Android, em pt-BR)
+- **Orçamento por categoria**: limite mensal com barra de progresso e
+  alerta de estouro
+- **Assinaturas detectadas**: cobranças recorrentes semelhantes mês a
+  mês, com total mensal/anual
+- **Meta com previsão** (aba Planejamento): prazo em meses, quanto
+  guardar por semana/mês, ritmo atual e aportes
+- **Desafio de economia**: ex. "7 dias sem delivery", com dias limpos e
+  dias quebrados a partir dos lançamentos
+- **Calendário de vencimentos**: contas recorrentes cadastradas +
+  faturas/fechamentos de cartão + dívidas com dia de vencimento
+- **Lembrete de fatura e contas**: notificação local 2 dias antes do
+  vencimento (WorkManager; ative as notificações do app)
+- **Calculadoras**: preço por uso, à vista vs. parcelado (com juros) e
+  simulador "e se" (guardar X/mês com rendimento editável)
+- **Exportar/importar backup** em JSON pelo seletor de arquivos do
+  Android (não inclui a chave de IA; importar substitui os dados)
+- **Widget na tela inicial**: saldo do mês e teto diário
+- **Ícone próprio** (A neon com órbita) e **tema que reage ao saldo**:
+  os acentos ficam verdes com folga no mês e quentes quando aperta
+
+### 9. Monitoramento de notificações (com limitações)
 - `NotificationListenerService` restrito a apps de banco/fintech conhecidos
 - Detecta Pix recebido/enviado, compra no crédito e débito/pagamento, com deduplicação
 - Parser de valores brasileiro (`R$ 1.234,56` = mil duzentos e trinta e quatro reais e cinquenta e seis centavos), o mesmo usado nos lançamentos manuais
@@ -173,7 +207,7 @@ arquivos `.env` estão no `.gitignore` e não devem ser commitados.
 │   │   │   └── MainActivity.kt
 │   │   ├── res/
 │   │   └── AndroidManifest.xml
-│   ├── src/test/              # testes unitários (MoneyTest)
+│   ├── src/test/              # testes unitários (MoneyTest, FinanceInsightsTest)
 │   └── build.gradle.kts
 ├── build.gradle.kts
 ├── settings.gradle.kts
@@ -221,7 +255,6 @@ bancária, senhas ou telas de outros apps, e não faz operações.
 ## Melhorias futuras sugeridas
 
 - Open Banking (quando disponível para o usuário)
-- Widgets de saldo
 - Backup criptografado em nuvem
 - Exportação CSV/PDF
 - Gráficos interativos (Compose Charts)

@@ -32,6 +32,7 @@ fun SettingsScreen(
     val apiBaseUrl by viewModel.apiBaseUrl.collectAsState()
     val aiModel by viewModel.aiModel.collectAsState()
     val notifEnabled by viewModel.notificationEnabled.collectAsState()
+    val billReminders by viewModel.billRemindersEnabled.collectAsState()
     var keyInput by remember { mutableStateOf("") }
     var urlInput by remember { mutableStateOf("") }
     var modelInput by remember { mutableStateOf("") }
@@ -170,6 +171,36 @@ fun SettingsScreen(
                             colors = SwitchDefaults.colors(checkedThumbColor = AtlasGreen, checkedTrackColor = AtlasGreen.copy(0.4f))
                         )
                     }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "Lembrete de fatura e contas (2 dias antes)",
+                            color = AtlasTextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = billReminders,
+                            onCheckedChange = { viewModel.setBillReminders(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = AtlasGreen,
+                                checkedTrackColor = AtlasGreen.copy(0.4f)
+                            )
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            }
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AtlasCyan)
+                    ) {
+                        Text("Permitir notificações do Atlas (lembretes)")
+                    }
                     OutlinedButton(
                         onClick = {
                             val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
@@ -200,7 +231,7 @@ fun SettingsScreen(
             }
 
             Text(
-                "ATLAS FINANCE v1.0.0",
+                "ATLAS FINANCE v1.1.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = AtlasTextTertiary,
                 modifier = Modifier.align(Alignment.CenterHorizontally)

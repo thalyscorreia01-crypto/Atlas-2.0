@@ -4,10 +4,22 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Órbita do Atlas (anel inclinado) -->
     <path
-        android:fillColor="#00E676"
-        android:pathData="M54,30 L70,54 L54,78 L38,54 Z"/>
+        android:strokeColor="#00D4FF"
+        android:strokeWidth="3"
+        android:fillColor="#00000000"
+        android:pathData="M20,68 C34,82 74,82 88,60 C94,50 90,42 80,44 C62,48 34,72 24,74 C16,75 14,62 20,68 Z" />
+    <!-- Letra A estilizada em verde neon -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,42 L62,54 L54,66 L46,54 Z"/>
+        android:fillColor="#00F5A0"
+        android:pathData="M54,26 L76,80 L64,80 L54,52 L44,80 L32,80 Z" />
+    <!-- Barra do A em violeta -->
+    <path
+        android:fillColor="#B388FF"
+        android:pathData="M45,66 L63,66 L66,74 L42,74 Z" />
+    <!-- Estrela/moeda no topo -->
+    <path
+        android:fillColor="#FFEA00"
+        android:pathData="M82,24 a5,5 0 1,0 0.001,0 Z" />
 </vector>

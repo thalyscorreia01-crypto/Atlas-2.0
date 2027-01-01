@@ -8,6 +8,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +42,9 @@ class SettingsRepository(private val context: Context) {
         private val API_BASE_URL = stringPreferencesKey("api_base_url")
         private val AI_MODEL = stringPreferencesKey("ai_model")
         private val NOTIFICATION_ENABLED = booleanPreferencesKey("notification_monitoring")
+        private val WEEKLY_REPORT = stringPreferencesKey("weekly_report")
+        private val WEEKLY_REPORT_AT = longPreferencesKey("weekly_report_at")
+        private val BILL_REMINDERS = booleanPreferencesKey("bill_reminders")
 
         /** Preset padrão: Groq (gratuito, compatível com API da OpenAI). */
         const val DEFAULT_BASE_URL = "https://api.groq.com/openai/v1/"
@@ -82,6 +86,25 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAiModel(model: String) {
         context.dataStore.edit { it[AI_MODEL] = model.trim() }
+    }
+
+    /** Último relatório semanal gerado (texto) e quando. */
+    val weeklyReport: Flow<String> = context.dataStore.data.map { it[WEEKLY_REPORT] ?: "" }
+    val weeklyReportAt: Flow<Long> = context.dataStore.data.map { it[WEEKLY_REPORT_AT] ?: 0L }
+
+    suspend fun setWeeklyReport(text: String) {
+        context.dataStore.edit {
+            it[WEEKLY_REPORT] = text
+            it[WEEKLY_REPORT_AT] = System.currentTimeMillis()
+        }
+    }
+
+    /** Lembrete local de fatura/contas (padrão: ligado). */
+    val billRemindersEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[BILL_REMINDERS] ?: true }
+
+    suspend fun setBillReminders(enabled: Boolean) {
+        context.dataStore.edit { it[BILL_REMINDERS] = enabled }
     }
 
     suspend fun setNotificationMonitoring(enabled: Boolean) {

@@ -4,12 +4,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
-private val AtlasDarkColorScheme = darkColorScheme(
-    primary = AtlasGreen,
+/**
+ * Tema dark vibrante que reage à saúde do mês:
+ * [health] perto de 1 = folga (verde neon), perto de 0 = apertado
+ * (laranja/rosa quente). Os acentos mudam suavemente entre os tons.
+ */
+private fun atlasColorScheme(health: Double) = darkColorScheme(
+    primary = healthAccent(health),
     onPrimary = Color(0xFF00281A),
     primaryContainer = Color(0xFF003D2B),
-    onPrimaryContainer = AtlasGreen,
+    onPrimaryContainer = healthAccent(health),
     secondary = AtlasCyan,
     onSecondary = Color(0xFF00222E),
     secondaryContainer = Color(0xFF00384D),
@@ -29,12 +35,23 @@ private val AtlasDarkColorScheme = darkColorScheme(
     outline = Color(0xFF33415E)
 )
 
+/** Verde (folga) -> ciano -> laranja -> rosa (apertado). */
+fun healthAccent(health: Double): Color {
+    val h = health.coerceIn(0.0, 1.0).toFloat()
+    return when {
+        h >= 0.66f -> lerp(AtlasCyan, AtlasGreen, (h - 0.66f) / 0.34f)
+        h >= 0.33f -> lerp(AtlasOrange, AtlasCyan, (h - 0.33f) / 0.33f)
+        else -> lerp(AtlasRed, AtlasOrange, h / 0.33f)
+    }
+}
+
 @Composable
 fun AtlasFinanceTheme(
+    health: Double = 0.8,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = AtlasDarkColorScheme,
+        colorScheme = atlasColorScheme(health),
         typography = AtlasTypography,
         content = content
     )

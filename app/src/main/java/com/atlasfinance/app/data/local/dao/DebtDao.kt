@@ -17,4 +17,10 @@ interface DebtDao {
 
     @Delete
     suspend fun delete(debt: DebtEntity)
+
+    @Query("DELETE FROM debts")
+    suspend fun deleteAll()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<DebtEntity>)
 }
