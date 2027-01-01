@@ -1,0 +1,94 @@
+package com.atlasfinance.app.ui.screens.ai
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.atlasfinance.app.AtlasApplication
+import com.atlasfinance.app.data.local.entity.ChatMessageEntity
+import com.atlasfinance.app.data.remote.AiService
+import com.atlasfinance.app.data.remote.ChatMessageDto
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+
+data class UiMessage(val role: String, val content: String)
+
+class AiChatViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as AtlasApplication
+    private val financeRepo = app.financeRepository
+    private val settingsRepo = app.settingsRepository
+    private val aiService = app.aiService
+    private val chatDao = app.database.chatMessageDao()
+
+    private val _messages = MutableStateFlow<List<UiMessage>>(emptyList())
+    val messages: StateFlow<List<UiMessage>> = _messages.asStateFlow()
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            chatDao.getAll().collect { entities ->
+                _messages.value = entities.map { UiMessage(it.role, it.content) }
+            }
+        }
+        // Configure AI when settings change
+        viewModelScope.launch {
+            combine(
+                settingsRepo.apiKey,
+                settingsRepo.apiBaseUrl,
+                settingsRepo.aiModel
+            ) { key, url, model ->
+                Triple(key, url, model)
+            }.collect { (key, url, model) ->
+                if (key.isNotBlank()) {
+                    aiService.configure(url, key, model)
+                }
+            }
+        }
+    }
+
+    fun sendMessage(text: String) {
+        viewModelScope.launch {
+            _error.value = null
+            _isLoading.value = true
+
+            // Save user message
+            chatDao.insert(ChatMessageEntity(role = "user", content = text))
+
+            try {
+                // Build financial context
+                val balance = financeRepo.getBalance().first()
+                val income = financeRepo.getTotalIncome().first()
+                val expense = financeRepo.getTotalExpense().first()
+                val transactions = financeRepo.getAllTransactions().first()
+                val debts = financeRepo.getAllDebts().first()
+                val cards = financeRepo.getAllCards().first()
+                val goals = financeRepo.getAllGoals().first()
+
+                val context = AiService.buildFinancialContext(
+                    balance, income, expense, transactions, debts, cards, goals
+                )
+
+                val history = _messages.value.map { ChatMessageDto(it.role, it.content) }
+
+                val result = aiService.sendMessage(text, history, context)
+
+                result.fold(
+                    onSuccess = { reply ->
+                        chatDao.insert(ChatMessageEntity(role = "assistant", content = reply))
+                    },
+                    onFailure = { e ->
+                        _error.value = e.message ?: "Erro ao consultar a IA"
+                    }
+                )
+            } catch (e: Exception) {
+                _error.value = e.message ?: "Erro inesperado"
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+}

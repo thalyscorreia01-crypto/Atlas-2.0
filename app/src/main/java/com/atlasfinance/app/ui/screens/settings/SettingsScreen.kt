@@ -1,0 +1,226 @@
+package com.atlasfinance.app.ui.screens.settings
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.atlasfinance.app.ui.theme.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    viewModel: SettingsViewModel = viewModel()
+) {
+    val apiKey by viewModel.apiKey.collectAsState()
+    val apiBaseUrl by viewModel.apiBaseUrl.collectAsState()
+    val aiModel by viewModel.aiModel.collectAsState()
+    val notifEnabled by viewModel.notificationEnabled.collectAsState()
+    var keyInput by remember { mutableStateOf("") }
+    var urlInput by remember { mutableStateOf("") }
+    var modelInput by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    LaunchedEffect(apiKey) { if (keyInput.isEmpty()) keyInput = apiKey }
+    LaunchedEffect(apiBaseUrl) { if (urlInput.isEmpty()) urlInput = apiBaseUrl }
+    LaunchedEffect(aiModel) { if (modelInput.isEmpty()) modelInput = aiModel }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Configurações", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = AtlasTextPrimary)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = AtlasBlack, titleContentColor = AtlasTextPrimary)
+            )
+        },
+        containerColor = AtlasBlack
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            // AI Section
+            SectionHeader(Icons.Default.SmartToy, "Inteligência Artificial")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "O ATLAS usa a SUA chave de IA — não há chave embutida no app. " +
+                                "O padrão é a Groq, que é gratuita: crie uma chave em console.groq.com/keys " +
+                                "e cole SOMENTE aqui no app (nunca mande a chave por chat ou mensagem). " +
+                                "A chave fica criptografada neste aparelho. " +
+                                "Ao usar o chat, um resumo financeiro mínimo (saldos, fatura, dívidas e metas, " +
+                                "sem descrições) é enviado ao provedor que você escolher.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = { keyInput = it },
+                        label = { Text("API Key") },
+                        visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton(onClick = { showKey = !showKey }) {
+                                Text(if (showKey) "Ocultar" else "Mostrar", color = AtlasGreen)
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors()
+                    )
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Base URL (padrão Groq)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors(),
+                        placeholder = { Text("https://api.groq.com/openai/v1/") }
+                    )
+                    OutlinedTextField(
+                        value = modelInput,
+                        onValueChange = { modelInput = it },
+                        label = { Text("Modelo de IA") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = fieldColors(),
+                        placeholder = { Text("openai/gpt-oss-120b") }
+                    )
+                    Text(
+                        "Outros provedores: OpenAI https://api.openai.com/v1/ • " +
+                                "OpenRouter https://openrouter.ai/api/v1/ • " +
+                                "Gemini https://generativelanguage.googleapis.com/v1beta/openai/ " +
+                                "(troque também o modelo para um válido no provedor).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextTertiary
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.saveAiConfig(
+                                key = keyInput.trim(),
+                                baseUrl = urlInput.trim()
+                                    .ifBlank { "https://api.groq.com/openai/v1/" },
+                                model = modelInput.trim()
+                                    .ifBlank { "openai/gpt-oss-120b" }
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AtlasGreen, contentColor = AtlasBlack),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Salvar configuração da IA")
+                    }
+                    if (apiKey.isNotBlank()) {
+                        Text("✓ API Key configurada", color = AtlasGreen, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            // Notifications
+            SectionHeader(Icons.Default.Notifications, "Monitoramento de Notificações")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Com sua autorização, o ATLAS lê as notificações dos apps de banco/fintech " +
+                                "para registrar Pix e compras no crédito/débito automaticamente, " +
+                                "sem você precisar lançar à mão. Só funciona com o texto que o banco " +
+                                "coloca na notificação: se ele não notificar ou ocultar o valor, " +
+                                "nada é registrado, e a classificação pode errar — revise os " +
+                                "lançamentos automáticos. Não acessa sua conta, senhas nem realiza operações.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Ativar monitoramento", color = AtlasTextPrimary, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = notifEnabled,
+                            onCheckedChange = { viewModel.setNotificationEnabled(it) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = AtlasGreen, checkedTrackColor = AtlasGreen.copy(0.4f))
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AtlasGreen)
+                    ) {
+                        Text("Abrir permissão de notificações do sistema")
+                    }
+                }
+            }
+
+            // Security note
+            SectionHeader(Icons.Default.Security, "Segurança e autonomia")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        "O ATLAS NUNCA realiza Pix, pagamentos, transferências ou qualquer movimentação financeira. " +
+                                "Todas as decisões permanecem sob seu controle. Dados ficam apenas no seu dispositivo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                }
+            }
+
+            Text(
+                "ATLAS FINANCE v1.0.0",
+                style = MaterialTheme.typography.bodySmall,
+                color = AtlasTextTertiary,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = AtlasGreen, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = AtlasTextPrimary, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = AtlasGreen, unfocusedBorderColor = AtlasTextTertiary,
+    focusedLabelColor = AtlasGreen, unfocusedLabelColor = AtlasTextSecondary,
+    focusedTextColor = AtlasTextPrimary, unfocusedTextColor = AtlasTextPrimary, cursorColor = AtlasGreen
+)

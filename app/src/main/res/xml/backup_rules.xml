@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O DataStore "atlas_settings" guarda a chave de API (criptografada com
+     chave do Keystore deste aparelho). Ele fica fora do backup: em outro
+     aparelho a chave não poderia ser descriptografada de qualquer forma.
+     Arquivo real: files/datastore/atlas_settings.preferences_pb -->
+<full-backup-content>
+    <exclude domain="file" path="datastore/atlas_settings.preferences_pb"/>
+    <exclude domain="sharedpref" path="atlas_secure_prefs.xml"/>
+</full-backup-content>

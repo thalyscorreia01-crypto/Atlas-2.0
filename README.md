@@ -1,0 +1,233 @@
+# ATLAS FINANCE
+
+Assistente financeiro pessoal inteligente, analítico e estratégico para Android.
+
+**Versão:** 1.0.0  
+**Linguagem:** Kotlin  
+**UI:** Jetpack Compose + Material 3 (tema dark vibrante: azul-noite, verde neon, ciano e violeta)  
+**Arquitetura:** MVVM + Room + DataStore + Retrofit  
+
+---
+
+## Funcionalidades implementadas
+
+### 1. Dashboard
+- Saldo atual em tempo real
+- Resumo de receitas e despesas
+- Lista das movimentações recentes
+
+### 2. Inteligência Atlas (IA)
+- Chat conversacional real via API compatível com OpenAI, com a chave do próprio usuário
+- Preset padrão gratuito: **Groq** (`https://api.groq.com/openai/v1/`, modelo `openai/gpt-oss-120b`); base URL e modelo editáveis (OpenAI, OpenRouter, Gemini…)
+- Resumo financeiro mínimo enviado ao provedor escolhido ao conversar (saldos, fatura/limite, dívidas, metas e últimas categorias — sem descrições)
+- Análise de gastos, previsões, organização de dívidas e veredito de compra ("vale a pena / não vale / espera")
+- Histórico de conversa persistente
+
+### 3. Movimentações
+- Cadastro de receitas e despesas
+- Categorias padrão + personalizáveis
+- Filtros por tipo
+- Marcação de lançamentos vindos de notificação
+
+### 4. Cartões
+- Controle de cartões de crédito
+- Limite, fatura atual e limite disponível
+- Dias de fechamento e vencimento
+
+### 5. Planejamento
+- Metas financeiras **criadas pelo usuário** (sem metas predefinidas)
+- Cadastro e acompanhamento de dívidas
+
+### 6. Relatórios
+- Saldo líquido, receitas, despesas e taxa de poupança
+- Despesas agrupadas por categoria
+
+### 7. Configurações
+- API Key do usuário criptografada no aparelho (Android Keystore, AES-GCM) e fora do backup
+- Base URL e modelo configuráveis (padrão Groq; OpenAI, OpenRouter, Gemini…)
+- Ativação do monitoramento de notificações
+- Atalho para permissão de Notification Listener
+
+### 8. Monitoramento de notificações (com limitações)
+- `NotificationListenerService` restrito a apps de banco/fintech conhecidos
+- Detecta Pix recebido/enviado, compra no crédito e débito/pagamento, com deduplicação
+- Parser de valores brasileiro (`R$ 1.234,56` = mil duzentos e trinta e quatro reais e cinquenta e seis centavos), o mesmo usado nos lançamentos manuais
+- Heurística: depende do texto que o banco coloca na notificação; revise os lançamentos automáticos
+- **O usuário deve autorizar explicitamente** em Configurações do sistema
+- **Não acessa** apps bancários protegidos, senhas ou telas privadas
+- **Não realiza** nenhuma operação financeira
+
+---
+
+## Limitações técnicas (transparentes)
+
+| Recurso | Status |
+|---------|--------|
+| Integração bancária oficial (Open Banking / API de bancos) | Não implementado — requer credenciais e contratos com instituições |
+| Leitura de senhas ou telas de apps bancários | **Impossível e proibido** |
+| Execução de Pix / pagamentos | **Proibido por design** |
+| Detecção 100% precisa de notificações | Heurística — depende do texto que o banco envia |
+| Gráficos avançados com MPAndroidChart | Removido da dependência para simplificar build; relatórios usam listas e indicadores |
+
+---
+
+## Requisitos
+
+- Android 8.0 (API 26) ou superior  
+- Testado mentalmente para Samsung Galaxy A55 (API 34/35)  
+- Internet apenas para a IA  
+- Funcionalidades básicas funcionam offline  
+
+---
+
+## Como abrir e gerar o APK
+
+### 1. Abrir no Android Studio
+1. Abra o Android Studio → **Open** → selecione a pasta raiz do projeto
+   (a que contém `settings.gradle.kts` e `app/`).
+2. Aguarde o Gradle Sync.
+3. Se pedir, aceite a instalação do SDK 35 e do JDK 17.
+
+### 2. Gerar APK de debug pelo GitHub Actions (recomendado)
+Com o código descompactado na raiz do repositório, todo push na `main`
+(ou execução manual em **Actions → Build ATLAS FINANCE APK → Run workflow**)
+roda os testes unitários e gera o APK de debug como artefato
+`ATLAS-FINANCE-debug-apk`. Baixe o artefato, descompacte e instale o APK.
+
+### 3. Gerar APK localmente
+O repositório ainda não tem `gradlew`/`gradle-wrapper.jar`. Com Gradle 8.9
+e JDK 17 instalados:
+```bash
+gradle testDebugUnitTest
+gradle assembleDebug
+```
+O APK estará em `app/build/outputs/apk/debug/app-debug.apk`.
+Para gerar o wrapper de uma vez (e commitar `gradlew` +
+`gradle/wrapper/gradle-wrapper.jar`):
+```bash
+gradle wrapper --gradle-version 8.9
+./gradlew assembleDebug
+```
+
+### 4. Gerar APK de release (assinado)
+1. Crie um keystore (ou use o seu) — **nunca commite o keystore nem senhas**
+   (o `.gitignore` já bloqueia `*.jks`/`*.keystore`).
+2. Configure `signingConfigs` no `app/build.gradle.kts` lendo as senhas de
+   variáveis de ambiente ou de um arquivo local fora do Git.
+3. Execute `gradle assembleRelease` (ou `./gradlew assembleRelease`).
+
+### 5. Instalar no celular
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+---
+
+## Configuração da Inteligência Artificial
+
+O app **não tem chave embutida**: você usa a sua própria chave.
+O padrão é a Groq, que tem plano gratuito.
+
+1. Crie uma chave gratuita em **console.groq.com/keys**.
+2. Abra o app → Configurações e cole a chave **somente no app**
+   (nunca mande a chave por chat, mensagem ou e-mail).
+3. Confira a **Base URL** e o **modelo** (padrão Groq):
+   - Groq: `https://api.groq.com/openai/v1/` — modelo `openai/gpt-oss-120b`
+   - OpenAI: `https://api.openai.com/v1/`
+   - OpenRouter: `https://openrouter.ai/api/v1/`
+   - Gemini: `https://generativelanguage.googleapis.com/v1beta/openai/`
+   Ao trocar de provedor, troque também o modelo para um válido nele.
+4. Salve.
+5. Vá para a aba **Atlas IA** e converse (ex.: "Vale a pena comprar…?").
+
+A chave fica criptografada neste aparelho e fora do backup.
+Ao usar o chat, um resumo financeiro mínimo é enviado ao provedor
+que você escolheu — é assim que a IA responde com seus números.
+Nada é enviado se você não usar o chat.
+
+---
+
+## Estrutura no GitHub
+
+O código-fonte vai **descompactado na raiz do repositório**
+(`settings.gradle.kts`, `app/`, `.github/`, `README.md` etc. na raiz),
+não dentro de um ZIP. É isso que permite ao GitHub mostrar o código,
+revisar mudanças e compilar o APK no Actions. ZIPs, APKs, keystores e
+arquivos `.env` estão no `.gitignore` e não devem ser commitados.
+
+---
+
+## Estrutura do projeto
+
+```
+(raiz do repositório)
+├── .github/workflows/build-apk.yml   # testes + APK de debug no Actions
+├── app/
+│   ├── src/main/
+│   │   ├── java/com/atlasfinance/app/
+│   │   │   ├── data/          # Room, Repositories, AI remote
+│   │   │   ├── service/       # NotificationListener (Pix/cartão)
+│   │   │   ├── ui/            # Screens, Theme, Navigation
+│   │   │   ├── util/          # Money (parser de valores em R$)
+│   │   │   ├── AtlasApplication.kt
+│   │   │   └── MainActivity.kt
+│   │   ├── res/
+│   │   └── AndroidManifest.xml
+│   ├── src/test/              # testes unitários (MoneyTest)
+│   └── build.gradle.kts
+├── build.gradle.kts
+├── settings.gradle.kts
+└── README.md
+```
+
+---
+
+## Ativar a detecção automática de Pix e compras
+
+Para o ATLAS registrar sozinho o que sai do seu bolso (Pix enviado,
+compra no crédito/débito) a partir das notificações do banco:
+
+1. No app, abra **Configurações → Monitoramento de Notificações** e
+   ligue **Ativar monitoramento**.
+2. Toque em **Abrir permissão de notificações do sistema**.
+3. Na lista do Android, habilite **ATLAS - Monitor de Notificações
+   Financeiras** e confirme o aviso do sistema.
+4. Garanta que o app do seu banco está com as notificações de
+   Pix/compra ativadas (sem notificação, o ATLAS não tem o que ler).
+5. Faça um Pix ou compra de teste e confira o lançamento automático
+   (marcado com "[Auto]") na aba de movimentações.
+
+Limites honestos: só apps de banco/fintech conhecidos são lidos;
+a classificação depende do texto da notificação e pode errar ou
+não capturar (banco que oculta valor, notificação desligada etc.).
+Revise os lançamentos automáticos. O ATLAS **não** acessa sua conta
+bancária, senhas ou telas de outros apps, e não faz operações.
+
+## Privacidade
+
+- Lançamentos, cartões, dívidas e metas ficam no banco local do app,
+  neste aparelho. Não há servidor do ATLAS.
+- A chave de IA é sua, fica criptografada no aparelho (Android
+  Keystore) e fora do backup. Nunca envie a chave por chat/mensagem.
+- Ao usar o chat de IA, um resumo financeiro mínimo (saldos,
+  fatura/limite, dívidas, metas e últimas categorias, sem descrições
+  de lançamentos) é enviado ao provedor que você configurou
+  (padrão: Groq). Sem usar o chat, nada é enviado.
+- O texto das notificações bancárias não é gravado em log; só o
+  lançamento resultante (valor, categoria e descrição curta) é salvo.
+- O backup do Android pode incluir o banco financeiro local, mas
+  **não** o arquivo de configurações onde fica a chave de IA.
+
+## Melhorias futuras sugeridas
+
+- Open Banking (quando disponível para o usuário)
+- Widgets de saldo
+- Backup criptografado em nuvem
+- Exportação CSV/PDF
+- Gráficos interativos (Compose Charts)
+- Biometria para desbloqueio
+- Modo múltiplas contas
+
+---
+
+**ATLAS FINANCE** — Analisa. Recomenda. Você decide.
