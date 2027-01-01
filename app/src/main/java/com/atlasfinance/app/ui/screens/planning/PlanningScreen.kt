@@ -52,8 +52,8 @@ fun PlanningScreen(viewModel: PlanningViewModel = viewModel()) {
         },
         containerColor = AtlasBlack
     ) { padding ->
-        Column(Modifier = Modifier.fillMaxSize().padding(padding)) {
-            TabRow(
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            PrimaryTabRow(
                 selectedTabIndex = tab,
                 containerColor = AtlasBlack,
                 contentColor = AtlasGreen
