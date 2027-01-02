@@ -599,6 +599,7 @@ private fun TransactionItem(
  * como está o mês (barra) e lançamento rápido — mais saldo estimado,
  * o que ainda falta entrar e UM aviso por vez (dispensável).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SimpleHome(
     modifier: Modifier = Modifier,
@@ -1040,7 +1041,7 @@ private fun SimpleHome(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        "🎯 ${mainGoal.name}",
+                        "🎯 ${mainGoal.title}",
                         color = AtlasTextPrimary,
                         fontWeight = FontWeight.Bold
                     )
@@ -1119,10 +1120,10 @@ private fun SimpleHome(
                                 committedThisMonth = committedThisMonth,
                                 cardFree = cards.minOfOrNull {
                                     com.atlasfinance.app.util
-                                        .CardInsights.freeLimit(it)
+                                        .CardInsights.realAvailable(it)
                                 },
                                 onCard = worthOnCard,
-                                goalName = mainGoal?.name,
+                                goalName = mainGoal?.title,
                                 goalMonthlySaving = mainGoal?.let {
                                     FinanceInsights.goalForecast(it, now)
                                         .perMonth ?: 0.0

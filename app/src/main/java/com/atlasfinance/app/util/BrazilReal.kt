@@ -10,7 +10,7 @@ object BrazilReal {
     /** Valor típico aprendido do histórico para lançamento de um toque. */
     fun typicalAmount(transactions: List<TransactionEntity>, keywords: List<String>, fallback: Double = 50.0): Double {
         val amounts = transactions.filter { tx ->
-            val text = Automation.normalizeText(tx.description + " " + tx.category)
+            val text = FinanceInsights.normalizeText(tx.description + " " + tx.category)
             keywords.any { it in text }
         }.map { it.amount }.sorted()
         if (amounts.isEmpty()) return fallback
@@ -76,11 +76,11 @@ object BrazilReal {
         val habitWords = listOf("ifood", "delivery", "lanche", "fast", "bebida", "cerveja", "cigarro", "vape", "jogo", "aposta")
         val habit = transactions.filter { tx ->
             tx.type == "EXPENSE" && habitWords.any {
-                it in Automation.normalizeText(tx.description + " " + tx.category)
+                it in FinanceInsights.normalizeText(tx.description + " " + tx.category)
             }
         }
         if (habit.size < 2) return null
-        val lastWeek = habit.filter { it.date in (now - 14 * day) until (now - 7 * day) }.sumOf { it.amount }
+        val lastWeek = habit.filter { it.date >= now - 14 * day && it.date < now - 7 * day }.sumOf { it.amount }
         val thisWeek = habit.filter { it.date > now - 7 * day }.sumOf { it.amount }
         if (lastWeek <= 0.0) return null
         return HabitPlan(
