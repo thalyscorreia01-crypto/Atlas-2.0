@@ -200,6 +200,26 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Dividir conta: lança só a minha parte; o resto é quem me deve. */
+    fun launchMyShare(amount: Double, owedToMe: Double) {
+        if (amount <= 0.0) return
+        viewModelScope.launch {
+            repo.insertTransaction(
+                TransactionEntity(
+                    type = "EXPENSE",
+                    amount = amount,
+                    description = "Minha parte da conta dividida",
+                    category = "Alimentação",
+                    date = System.currentTimeMillis(),
+                    notes = "quem me deve: " +
+                        com.atlasfinance.app.util.Money.formatBrl(owedToMe)
+                )
+            )
+            _message.value = "Sua parte lançada. Te devem " +
+                com.atlasfinance.app.util.Money.formatBrl(owedToMe) + "."
+        }
+    }
+
     fun deleteBill(bill: BillEntity) {
         viewModelScope.launch { repo.deleteBill(bill) }
     }

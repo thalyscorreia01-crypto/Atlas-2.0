@@ -93,6 +93,23 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val dismissedAgents = app.settingsRepository.dismissedAgents
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
+    /** Brasil informal: bico/dinheiro vivo/fiado com um toque. */
+    fun quickCash(label: String, amount: Double, income: Boolean) {
+        if (amount <= 0.0) return
+        viewModelScope.launch {
+            repo.insertTransaction(
+                TransactionEntity(
+                    type = if (income) "INCOME" else "EXPENSE",
+                    amount = amount,
+                    description = label,
+                    category = if (income) "Renda extra" else "Outros",
+                    date = System.currentTimeMillis(),
+                    notes = "lançamento rápido"
+                )
+            )
+        }
+    }
+
     fun dismissAgent(id: String) {
         viewModelScope.launch { app.settingsRepository.dismissAgent(id) }
     }

@@ -259,6 +259,7 @@ fun ToolsScreen(
             }
             item { LeakDetectorCard(transactions) }
             item { DebtPlanCard(debts) }
+            item { SplitBillCard(viewModel) }
             item {
                 BudgetProjectionCard(budgets = budgets, transactions = transactions)
             }
@@ -1423,5 +1424,67 @@ private fun decodeSampled(
     }
     return context.contentResolver.openInputStream(uri)?.use { input ->
         android.graphics.BitmapFactory.decodeStream(input, null, options)
+    }
+}
+
+
+@Composable
+private fun SplitBillCard(viewModel: ToolsViewModel) {
+    var total by remember { mutableStateOf("") }
+    var people by remember { mutableStateOf("2") }
+    val totalValue = Money.parse(total) ?: 0.0
+    val peopleValue = people.toIntOrNull() ?: 0
+    val (mine, owed) = com.atlasfinance.app.util.BrazilReal
+        .splitBill(totalValue, peopleValue)
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = AtlasCard),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "🧾 Dividir conta",
+                style = MaterialTheme.typography.titleMedium,
+                color = AtlasTextPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Sem conta de ninguém e sem rede social: você lança só " +
+                    "a sua parte e fica anotado quanto te devem.",
+                color = AtlasTextSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = total,
+                    onValueChange = { total = it },
+                    label = { Text("Total (R$)") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = people,
+                    onValueChange = { people = it },
+                    label = { Text("Pessoas") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+            }
+            if (totalValue > 0 && peopleValue >= 2) {
+                Text(
+                    "Sua parte: ${Money.formatBrl(mine)} · " +
+                        "te devem: ${Money.formatBrl(owed)}",
+                    color = AtlasGreen,
+                    fontWeight = FontWeight.Bold
+                )
+                Button(
+                    onClick = { viewModel.launchMyShare(mine, owed) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Lançar só a minha parte") }
+            }
+        }
     }
 }

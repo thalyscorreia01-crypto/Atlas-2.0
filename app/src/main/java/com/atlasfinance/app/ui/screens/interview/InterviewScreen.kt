@@ -738,7 +738,8 @@ private fun StepContent(
                         "entra e já caiu, quanto você tem hoje, o " +
                         "cartão e sua meta. O resto — comida, feira, " +
                         "lanche, hábitos — eu aprendo observando suas " +
-                        "movimentações, sem interrogatório. Seus dados " +
+                        "movimentações, sem interrogatório. " +
+                            "Seus dados nunca saem do seu celular. " +
                         "ficam só no seu celular."
                 }
             )

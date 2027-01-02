@@ -65,7 +65,7 @@ usa a sua própria chave gratuita.
 3. Retrato financeiro final (valores ocultos ou de exemplo).
 4. Cartão inteligente: barra de limite usado/livre real.
 5. Detector de vazamento / plano de dívidas.
-6. Tela de privacidade "Seus dados ficam no seu celular".
+6. Tela de privacidade "Seus dados nunca saem do seu celular".
 
 ## O que dependeria de decisão do dono depois
 
@@ -80,3 +80,24 @@ usa a sua própria chave gratuita.
   existe — alternativa é publicar sem detecção automática).
 - Modelo de cobrança, se um dia houver premium (estrutura já
   desenhada no código, desligada: ver `PremiumPlan`).
+
+
+## Brasil real, essencial grátis e peso do app (1.5.0)
+
+- **App do brasileiro real**: bico, dinheiro vivo e fiado com um toque
+  (valor típico aprendido), renda em pedaços com vale carimbado, meta
+  com caminho em destaque na home, "vale a pena comprar?" antes do
+  gasto ligado a saldo/contas/limite livre real/meta, coach de hábito
+  sem culpa (meta semanal pequena) e dividir conta sem exigir conta
+  de ninguém.
+- **Privacidade como bandeira**: "Seus dados nunca saem do seu
+  celular." A única exceção é a IA opcional com a chave da própria
+  pessoa, que recebe só um resumo mínimo quando ela pergunta.
+- **Essencial grátis de verdade**: nada do núcleo (observar,
+  agentes, cartão sem dupla contagem, meta, vale, informal) fica
+  atrás de promessa premium. Premium, se um dia existir, é extra.
+- **Peso com inteligência**: o app pode crescer em qualidade
+  percebida (animações, gráficos, acabamento), sem biblioteca
+  inútil e sem travar abertura/rolagem. Parser de PDF e modelo de
+  IA local pequeno ficam como estrutura futura documentada — sem
+  baixar modelo gigante nem embutir custo sem decisão da pessoa.

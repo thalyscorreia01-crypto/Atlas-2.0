@@ -606,7 +606,7 @@ fun SettingsScreen(
             }
 
             // Privacidade como diferencial: dados no aparelho
-            SectionHeader(Icons.Default.Security, "Seus dados ficam no seu celular")
+            SectionHeader(Icons.Default.Security, "Seus dados nunca saem do seu celular")
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = AtlasCard)

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -117,7 +118,10 @@ fun DashboardScreen(
                 dismissedAgents = dismissedAgents,
                 onDismissAgent = { viewModel.dismissAgent(it) },
                 balanceAnchorLabel = balanceAnchorLabel,
-                onOpenTransactions = onNavigateToTransactions
+                onOpenTransactions = onNavigateToTransactions,
+                onQuickCash = { label, amount, income ->
+                    viewModel.quickCash(label, amount, income)
+                }
             )
             return@Scaffold
         }
@@ -619,7 +623,8 @@ private fun SimpleHome(
     dismissedAgents: Set<String> = emptySet(),
     onDismissAgent: (String) -> Unit = {},
     balanceAnchorLabel: String = "",
-    onOpenTransactions: () -> Unit = {}
+    onOpenTransactions: () -> Unit = {},
+    onQuickCash: (String, Double, Boolean) -> Unit = { _, _, _ -> }
 ) {
     val now = System.currentTimeMillis()
     val monthKey = Automation.monthKey(now)
@@ -845,8 +850,13 @@ private fun SimpleHome(
                     color = monthColor,
                     fontWeight = FontWeight.Bold
                 )
+                val animatedRatio by androidx.compose.animation.core
+                    .animateFloatAsState(
+                        targetValue = monthRatio.coerceIn(0f, 1f),
+                        label = "monthRatio"
+                    )
                 LinearProgressIndicator(
-                    progress = { monthRatio.coerceIn(0f, 1f) },
+                    progress = { animatedRatio },
                     modifier = Modifier.fillMaxWidth().height(10.dp),
                     color = monthColor,
                     trackColor = AtlasBlack
@@ -947,6 +957,236 @@ private fun SimpleHome(
                 }
             }
         }
+
+
+        // Brasil real: dinheiro vivo/bico/fiado com um toque,
+        // meta em destaque, "vale a pena?" e coach sem culpa.
+        val bicoAmount = com.atlasfinance.app.util.BrazilReal
+            .typicalAmount(transactions, listOf("bico", "diaria", "freela"))
+        val cashAmount = com.atlasfinance.app.util.BrazilReal
+            .typicalAmount(transactions, listOf("dinheiro vivo", "especie", "venda"))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = AtlasCard)
+        ) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "💵 Dinheiro na mão",
+                    color = AtlasTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Entrou um bico ou dinheiro vivo? Um toque e pronto — " +
+                        "o valor é o que você costuma receber. Sem banco, " +
+                        "sem cartão, sem burocracia.",
+                    color = AtlasTextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onQuickCash("Bico", bicoAmount, true) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Bico ${Money.formatBrl(bicoAmount)}") }
+                    Button(
+                        onClick = {
+                            onQuickCash("Dinheiro vivo", cashAmount, true)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Vivo ${Money.formatBrl(cashAmount)}") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            onQuickCash("Fiado recebido", cashAmount, true)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Fiado recebido") }
+                    OutlinedButton(
+                        onClick = {
+                            onQuickCash("Comprei fiado", cashAmount, false)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Comprei fiado") }
+                }
+            }
+        }
+
+        val mainGoal = goals.firstOrNull {
+            !it.isCompleted && it.targetAmount > 0
+        }
+        if (mainGoal != null) {
+            val forecast = FinanceInsights.goalForecast(mainGoal, now)
+            val goalProgress by androidx.compose.animation.core
+                .animateFloatAsState(
+                    targetValue = (mainGoal.currentAmount /
+                        mainGoal.targetAmount).toFloat().coerceIn(0f, 1f),
+                    label = "goalProgress"
+                )
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable {
+                    onOpenPlanning()
+                },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = AtlasCardElevated
+                )
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "🎯 ${mainGoal.name}",
+                        color = AtlasTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LinearProgressIndicator(
+                        progress = { goalProgress },
+                        modifier = Modifier.fillMaxWidth().height(10.dp),
+                        color = AtlasGreen,
+                        trackColor = AtlasBlack
+                    )
+                    Text(
+                        "Faltam ${Money.formatBrl(forecast.remaining)}" +
+                            (forecast.perWeek?.let {
+                                " · próximo passo: guardar " +
+                                    "${Money.formatBrl(it)} esta semana"
+                            } ?: " · guarde um pouco toda semana que chega lá"),
+                        color = AtlasTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
+        var worthAmount by remember {
+            androidx.compose.runtime.mutableStateOf("")
+        }
+        var worthOnCard by remember {
+            androidx.compose.runtime.mutableStateOf(false)
+        }
+        var worthVerdict by remember {
+            androidx.compose.runtime.mutableStateOf<
+                com.atlasfinance.app.util.BrazilReal.Verdict?>(null)
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = AtlasCard)
+        ) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "🤔 Vale a pena comprar?",
+                    color = AtlasTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Pergunta antes de gastar: eu olho seu saldo, as " +
+                        "contas que vêm aí, o limite livre real e sua meta.",
+                    color = AtlasTextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = worthAmount,
+                        onValueChange = { worthAmount = it },
+                        label = { Text("Preço (R$)") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    FilterChip(
+                        selected = worthOnCard,
+                        onClick = { worthOnCard = !worthOnCard },
+                        label = { Text("No cartão") }
+                    )
+                }
+                Button(
+                    onClick = {
+                        worthVerdict = com.atlasfinance.app.util.BrazilReal
+                            .worthIt(
+                                amount = Money.parse(worthAmount) ?: 0.0,
+                                cashBalance = estimated,
+                                committedThisMonth = committedThisMonth,
+                                cardFree = cards.minOfOrNull {
+                                    com.atlasfinance.app.util
+                                        .CardInsights.freeLimit(it)
+                                },
+                                onCard = worthOnCard,
+                                goalName = mainGoal?.name,
+                                goalMonthlySaving = mainGoal?.let {
+                                    FinanceInsights.goalForecast(it, now)
+                                        .perMonth ?: 0.0
+                                } ?: 0.0
+                            )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Me diz aí") }
+                worthVerdict?.let { verdict ->
+                    Text(
+                        verdict.title,
+                        color = AtlasGreen,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        verdict.reason,
+                        color = AtlasTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
+        val habitPlan = remember(transactions) {
+            com.atlasfinance.app.util.BrazilReal.habitPlan(transactions, now)
+        }
+        if (habitPlan != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "🌱 Um passo de cada vez",
+                        color = AtlasTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        habitPlan.message,
+                        color = AtlasTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    LinearProgressIndicator(
+                        progress = {
+                            (habitPlan.thisWeek / habitPlan.weeklyTarget)
+                                .toFloat().coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = AtlasCyan,
+                        trackColor = AtlasBlack
+                    )
+                }
+            }
+        }
+
+        Text(
+            "🔒 " + com.atlasfinance.app.util.BrazilReal.PRIVACY_LINE,
+            color = AtlasTextSecondary,
+            style = MaterialTheme.typography.bodySmall
+        )
 
         if (needsComplement) {
             Card(

@@ -326,4 +326,44 @@ class PierreTest {
         )
         assertFalse(LocalChat.suggestions.isEmpty())
     }
+
+    @Test
+    fun brasilRealInformalValeMetaEHabito() {
+        val history = listOf(
+            tx("INCOME", 80.0, "Bico de sábado", "Renda extra", date(2027, 1, 2)),
+            tx("INCOME", 120.0, "Bico", "Renda extra", date(2027, 1, 9))
+        )
+        assertEquals(
+            120.0,
+            BrazilReal.typicalAmount(history, listOf("bico")),
+            0.001
+        )
+        assertEquals(50.0, BrazilReal.typicalAmount(emptyList(), listOf("bico")), 0.001)
+
+        val verdict = BrazilReal.worthIt(
+            amount = 500.0, cashBalance = 1000.0,
+            committedThisMonth = 800.0, cardFree = 300.0,
+            onCard = true, goalName = "Moto", goalMonthlySaving = 200.0
+        )
+        assertTrue(verdict.title.contains("Espera"))
+        val ok = BrazilReal.worthIt(
+            amount = 50.0, cashBalance = 1000.0,
+            committedThisMonth = 200.0, cardFree = null,
+            onCard = false, goalName = "Moto", goalMonthlySaving = 200.0
+        )
+        assertEquals("Vale", ok.title)
+
+        val (mine, owed) = BrazilReal.splitBill(90.0, 3)
+        assertEquals(30.0, mine, 0.001)
+        assertEquals(60.0, owed, 0.001)
+
+        val now = date(2027, 1, 20)
+        val habit = listOf(
+            tx("EXPENSE", 100.0, "iFood", "Alimentação", date(2027, 1, 8)),
+            tx("EXPENSE", 40.0, "iFood", "Alimentação", date(2027, 1, 18))
+        )
+        val plan = BrazilReal.habitPlan(habit, now)
+        assertTrue(plan != null && plan.onTrack)
+        assertTrue(plan!!.message.contains("sem sofrimento"))
+    }
 }
