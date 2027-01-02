@@ -511,9 +511,9 @@ private fun PhotoPurchaseCard(
         "Posso comprar isso?",
         "Mande a foto do produto/preço ou descreva abaixo"
     ) {
-        if (bitmap != null) {
+        bitmap?.let { bmp ->
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = bmp.asImageBitmap(),
                 contentDescription = "Foto do produto",
                 modifier = Modifier.fillMaxWidth().height(180.dp)
             )

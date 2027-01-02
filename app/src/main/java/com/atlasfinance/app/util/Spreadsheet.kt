@@ -24,8 +24,8 @@ data class SpreadsheetData(
     val cards: List<SpreadsheetRow> = emptyList(),
     val debts: List<SpreadsheetRow> = emptyList()
 ) {
-    val totalIncome: Double get() = incomes.sumOf { it.amount.coerceAtLeast(0.0) }
-    val totalExpense: Double get() = expenses.sumOf { it.amount.coerceAtLeast(0.0) }
+    val totalIncome: Double get() = validIncomes().sumOf { it.amount }
+    val totalExpense: Double get() = validExpenses().sumOf { it.amount }
     /** Sobra mensal prevista (receitas - despesas fixas). */
     val monthlyLeftover: Double get() = totalIncome - totalExpense
 

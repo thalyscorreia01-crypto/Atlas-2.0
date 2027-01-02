@@ -354,7 +354,7 @@ fun DashboardScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     "Que tal guardar ${Money.formatBrl(goalSuggestion.suggestedAmount)} " +
-                                        "para "${goalSuggestion.goal.title}"?",
+                                        "para \"${goalSuggestion.goal.title}\"?",
                                     color = AtlasTextPrimary,
                                     fontWeight = FontWeight.SemiBold,
                                     style = MaterialTheme.typography.bodyMedium

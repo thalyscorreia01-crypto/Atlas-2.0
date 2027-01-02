@@ -76,7 +76,7 @@ class FinanceInsightsTest {
             tx("EXPENSE", 21.90, "Assinaturas", millis(2027, 2, 10), "Spotify"),
             tx("EXPENSE", 50.0, "Alimentação", millis(2027, 2, 11), "Mercado")
         )
-        val subs = FinanceInsights.detectSubscriptions(txs)
+        val subs = FinanceInsights.detectSubscriptions(txs, millis(2027, 2, 15))
         assertEquals(1, subs.size)
         assertEquals("Spotify", subs[0].description)
     }
