@@ -291,6 +291,7 @@ private fun EssentialsStep(a: InterviewAnswers, update: (InterviewAnswers) -> Un
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FoodOutStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
     StepTitle(
@@ -431,6 +432,7 @@ private fun DebtsStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GoalStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
     StepTitle(
@@ -488,6 +490,7 @@ private fun GoalStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FeelingStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
     StepTitle(

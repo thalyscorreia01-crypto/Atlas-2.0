@@ -287,13 +287,14 @@ object InterviewLogic {
             else -> "Vamos deixar seu dinheiro organizado para você " +
                 "decidir com calma."
         }
+        val balanceLine = if (p.leftover >= 0) {
+            "sobram ${Money.formatBrl(p.leftover)}. "
+        } else {
+            "faltam ${Money.formatBrl(-p.leftover)}. "
+        }
         return "Entra ${Money.formatBrl(p.income)} e sai " +
             "${Money.formatBrl(p.totalOut)} por mês no seu ritmo atual: " +
-            if (p.leftover >= 0) {
-                "sobram ${Money.formatBrl(p.leftover)}. "
-            } else {
-                "faltam ${Money.formatBrl(-p.leftover)}. "
-            } + feelingLine
+            balanceLine + feelingLine
     }
 
     /**
