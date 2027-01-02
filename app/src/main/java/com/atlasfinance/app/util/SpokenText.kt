@@ -203,6 +203,7 @@ object SpokenText {
             .removePrefix("pt-br-").removePrefix("pt_br_")
             .removePrefix("pt-").removePrefix("pt_")
             .substringBefore("#")
+            .removePrefix("x-").removePrefix("x_")
             .removeSuffix("-local").removeSuffix("-network")
             .removeSuffix("_local").removeSuffix("_network")
             .replace('-', ' ').replace('_', ' ')
