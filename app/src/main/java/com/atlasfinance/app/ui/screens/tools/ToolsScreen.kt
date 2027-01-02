@@ -1432,7 +1432,7 @@ private fun decodeSampled(
 private fun SplitBillCard(viewModel: ToolsViewModel) {
     var total by remember { mutableStateOf("") }
     var people by remember { mutableStateOf("2") }
-    val totalValue = Money.parse(total) ?: 0.0
+    val totalValue = Money.parseBrl(total) ?: 0.0
     val peopleValue = people.toIntOrNull() ?: 0
     val (mine, owed) = com.atlasfinance.app.util.BrazilReal
         .splitBill(totalValue, peopleValue)

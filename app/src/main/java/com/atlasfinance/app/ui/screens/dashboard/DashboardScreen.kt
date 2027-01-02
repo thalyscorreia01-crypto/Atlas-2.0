@@ -1114,7 +1114,7 @@ private fun SimpleHome(
                     onClick = {
                         worthVerdict = com.atlasfinance.app.util.BrazilReal
                             .worthIt(
-                                amount = Money.parse(worthAmount) ?: 0.0,
+                                amount = Money.parseBrl(worthAmount) ?: 0.0,
                                 cashBalance = estimated,
                                 committedThisMonth = committedThisMonth,
                                 cardFree = cards.minOfOrNull {

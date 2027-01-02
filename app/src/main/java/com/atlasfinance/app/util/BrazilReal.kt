@@ -34,24 +34,24 @@ object BrazilReal {
         if (onCard && cardFree != null && amount > cardFree) {
             return Verdict(
                 "Espera um pouco",
-                "No cartão só tem ${Money.format(cardFree)} livres de verdade — essa compra não cabe sem apertar a próxima fatura."
+                "No cartão só tem ${Money.formatBrl(cardFree)} livres de verdade — essa compra não cabe sem apertar a próxima fatura."
             )
         }
         if (!onCard && amount > freeCash) {
             return Verdict(
                 "Agora não vale",
-                "Depois das contas que já vêm aí, sobram ${Money.format(max(0.0, freeCash))} livres. Essa compra passa disso."
+                "Depois das contas que já vêm aí, sobram ${Money.formatBrl(max(0.0, freeCash))} livres. Essa compra passa disso."
             )
         }
         if (goalName != null && goalMonthlySaving > 0.0 && amount > goalMonthlySaving) {
             return Verdict(
                 "Vale, se for importante",
-                "Cabe no mês, mas é mais que o que você guarda por mês para $goalName (${Money.format(goalMonthlySaving)}). Se comprar, a meta anda um mês mais devagar."
+                "Cabe no mês, mas é mais que o que você guarda por mês para $goalName (${Money.formatBrl(goalMonthlySaving)}). Se comprar, a meta anda um mês mais devagar."
             )
         }
         return Verdict(
             "Vale",
-            "Cabe no que sobra depois das contas (${Money.format(max(0.0, freeCash))} livres) sem mexer na sua meta."
+            "Cabe no que sobra depois das contas (${Money.formatBrl(max(0.0, freeCash))} livres) sem mexer na sua meta."
         )
     }
 
@@ -66,7 +66,7 @@ object BrazilReal {
             get() = if (onTrack) {
                 "Você está dentro da meta leve de $category essa semana. É assim, sem sofrimento. 🎉"
             } else {
-                "Em $category já foram ${Money.format(thisWeek)} essa semana. A meta leve é ${Money.format(weeklyTarget)} — um pedido a menos já resolve, sem culpa."
+                "Em $category já foram ${Money.formatBrl(thisWeek)} essa semana. A meta leve é ${Money.formatBrl(weeklyTarget)} — um pedido a menos já resolve, sem culpa."
             }
     }
 
