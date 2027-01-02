@@ -435,11 +435,11 @@ fun SettingsScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         "Voz ${option.label}" +
-                                            if (option.networkRequired) {
+                                            (if (option.networkRequired) {
                                                 " (rede)"
                                             } else {
                                                 ""
-                                            },
+                                            }),
                                         color = AtlasTextPrimary
                                     )
                                     if (ttsVoiceName == option.name) {

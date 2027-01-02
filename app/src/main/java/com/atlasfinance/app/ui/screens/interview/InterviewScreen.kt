@@ -424,12 +424,25 @@ fun InterviewScreen(
                             Button(
                                 onClick = {
                                     speaker.stop()
-                                    val updated = InterviewFlow.applySpoken(
-                                        step, answers, heard
-                                    )
-                                    viewModel.update(updated)
                                     spokenHeard = null
-                                    advanceFrom(step, updated)
+                                    if (step == Step.OptionalGate) {
+                                        // "Sim" falado no gate abre o
+                                        // bloco opcional.
+                                        optionalAccepted = true
+                                        goTo(
+                                            InterviewFlow.nextStep(
+                                                step, answers,
+                                                complement, true
+                                            )
+                                        )
+                                    } else {
+                                        val updated =
+                                            InterviewFlow.applySpoken(
+                                                step, answers, heard
+                                            )
+                                        viewModel.update(updated)
+                                        advanceFrom(step, updated)
+                                    }
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = AtlasGreen,
