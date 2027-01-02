@@ -300,6 +300,36 @@ class FinanceRepository(
     suspend fun deleteBill(bill: BillEntity) = billDao.delete(bill)
 
     /**
+     * Marca uma renda esperada como recebida neste mês, com um toque:
+     * lança a receita (confirmada) e marca a recorrente, sem duplicar
+     * se já estava marcada. No mês seguinte ela volta a "a receber".
+     */
+    suspend fun markIncomeReceived(bill: BillEntity, monthKey: String): Boolean {
+        return database.withTransaction {
+            val current = billDao.getAll().first().firstOrNull { it.id == bill.id }
+                ?: return@withTransaction false
+            if (current.kind != "INCOME" ||
+                current.lastLaunchedMonth == monthKey
+            ) {
+                return@withTransaction false
+            }
+            insertTransaction(
+                TransactionEntity(
+                    type = "INCOME",
+                    amount = current.amount,
+                    description = current.name,
+                    category = current.category,
+                    date = System.currentTimeMillis(),
+                    reviewed = true,
+                    notes = "Renda recebida (marcada com um toque)"
+                )
+            )
+            billDao.update(current.copy(lastLaunchedMonth = monthKey))
+            true
+        }
+    }
+
+    /**
      * Salva a planilha inicial alimentando o resto do app, sem duplicar
      * em edições repetidas:
      * - receitas/despesas viram contas recorrentes automáticas
@@ -445,6 +475,26 @@ class FinanceRepository(
         applyGoal: Boolean
     ) {
         syncSpreadsheet(InterviewLogic.toSpreadsheet(answers))
+        // Fontes que já caíram neste mês: só marca como recebidas,
+        // sem lançar (o dinheiro já está no saldo inicial informado,
+        // lançar de novo contaria duas vezes).
+        if (answers.receivedThisMonth.isNotEmpty()) {
+            val monthKey = com.atlasfinance.app.util.Automation
+                .monthKey(System.currentTimeMillis())
+            database.withTransaction {
+                val received = answers.receivedThisMonth.map {
+                    FinanceInsights.normalizeText(it)
+                }.toSet()
+                billDao.getAll().first()
+                    .filter {
+                        it.kind == "INCOME" &&
+                            FinanceInsights.normalizeText(it.name) in received
+                    }
+                    .forEach {
+                        billDao.update(it.copy(lastLaunchedMonth = monthKey))
+                    }
+            }
+        }
         // Situação real do cartão informada na entrevista (limite,
         // já gasto, parcelas futuras, fechamento) por cima do sync
         // genérico da planilha.

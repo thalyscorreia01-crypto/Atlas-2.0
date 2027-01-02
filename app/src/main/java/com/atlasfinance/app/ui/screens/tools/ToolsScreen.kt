@@ -50,6 +50,10 @@ private data class DueItem(val day: Int, val label: String, val amount: Double?)
 fun ToolsScreen(
     onOpenInterview: () -> Unit = {},
     onOpenSpreadsheet: () -> Unit = {},
+    onOpenCards: () -> Unit = {},
+    onOpenPlanning: () -> Unit = {},
+    onOpenReports: () -> Unit = {},
+    simpleMode: Boolean = false,
     viewModel: ToolsViewModel = viewModel()
 ) {
     val transactions by viewModel.transactions.collectAsState()
@@ -165,7 +169,7 @@ fun ToolsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Ferramentas", fontWeight = FontWeight.Bold) },
+                title = { Text(if (simpleMode) "Mais" else "Ferramentas", fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = AtlasBlack, titleContentColor = AtlasTextPrimary
                 )
@@ -179,6 +183,47 @@ fun ToolsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(vertical = 16.dp)
         ) {
+            if (simpleMode) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = AtlasCard),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Outras áreas",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AtlasTextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            OutlinedButton(
+                                onClick = onOpenCards,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Cartões") }
+                            OutlinedButton(
+                                onClick = onOpenPlanning,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Planejamento e metas") }
+                            OutlinedButton(
+                                onClick = onOpenReports,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Relatórios") }
+                            OutlinedButton(
+                                onClick = onOpenSpreadsheet,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Minha planilha") }
+                            OutlinedButton(
+                                onClick = onOpenInterview,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Meu perfil financeiro (entrevista)") }
+                        }
+                    }
+                }
+            }
             item {
                 DailyAndForecastCard(transactions, balance)
             }

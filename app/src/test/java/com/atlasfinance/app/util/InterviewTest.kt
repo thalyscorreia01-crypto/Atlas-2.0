@@ -126,4 +126,22 @@ class InterviewTest {
     fun emergencyTargetIsThreeMonthsOfEssential() {
         assertEquals(6450.0, InterviewLogic.emergencyTarget(sample), 0.001)
     }
+
+    @Test
+    fun incomeSourcesBecomeExpectedIncomesWithDays() {
+        val answers = sample.copy(
+            foodVoucher = 600.0, foodVoucherDay = 1,
+            transportVoucher = 220.0, transportVoucherDay = 2,
+            initialBalance = 350.0,
+            receivedThisMonth = listOf("Vale alimentação")
+        )
+        val sheet = InterviewLogic.toSpreadsheet(answers)
+        val names = sheet.incomes.map { it.name }
+        assertTrue(names.containsAll(listOf(
+            "Salário", "Vale alimentação", "Vale transporte")))
+        assertEquals(1, sheet.incomes.first { it.name == "Vale alimentação" }.day)
+        assertEquals(2, sheet.incomes.first { it.name == "Vale transporte" }.day)
+        // Retrato conta os vales como entrada (separados na tela inicial).
+        assertEquals(4320.0, InterviewLogic.portrait(answers).income, 0.01)
+    }
 }

@@ -46,6 +46,7 @@ class InterviewViewModel(application: Application) : AndroidViewModel(applicatio
                         extraIncomeLabel = (saved.extraIncomeLabel as String?)
                             ?: "Outras entradas",
                         reduceHabits = saved.reduceHabits ?: emptyList(),
+                        receivedThisMonth = saved.receivedThisMonth ?: emptyList(),
                         goalName = (saved.goalName as String?) ?: "",
                         feeling = (saved.feeling as String?) ?: "",
                         improveFocus = (saved.improveFocus as String?) ?: ""
@@ -123,6 +124,7 @@ class InterviewViewModel(application: Application) : AndroidViewModel(applicatio
                 settings.setSpreadsheetJson(
                     gson.toJson(InterviewLogic.toSpreadsheet(current))
                 )
+                settings.setInitialBalance(current.initialBalance)
                 settings.setSpreadsheetDone(true)
                 settings.setInterviewDone(true)
                 onDone()

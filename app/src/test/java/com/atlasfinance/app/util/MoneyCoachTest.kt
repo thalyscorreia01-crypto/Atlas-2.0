@@ -94,11 +94,11 @@ class MoneyCoachTest {
     @Test
     fun budgetProjectionFindsRunOutDay() {
         val dayOfMonth = FinanceInsights.dayOfMonth(now)
-        val budgets = listOf(CategoryBudgetEntity("Alimentação", 300.0))
+        val budgets = listOf(CategoryBudgetEntity("Alimentação", 600.0))
         val txs = listOf(expense(30.0 * dayOfMonth, "Mercado", 0))
         val projection = MoneyCoach.budgetProjections(budgets, txs, now).first()
-        // Gastando 30/dia, 300 acaba no dia 10.
-        assertEquals(10, projection.runsOutDay)
+        // Gastando 30/dia, 600 acaba no dia 20.
+        assertEquals(20, projection.runsOutDay)
     }
 
     @Test

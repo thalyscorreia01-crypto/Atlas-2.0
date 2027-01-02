@@ -8,6 +8,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -56,6 +57,8 @@ class SettingsRepository(private val context: Context) {
         private val SPREADSHEET_JSON = stringPreferencesKey("spreadsheet_json")
         private val INTERVIEW_DONE = booleanPreferencesKey("interview_done")
         private val INTERVIEW_JSON = stringPreferencesKey("interview_json")
+        private val INITIAL_BALANCE = doublePreferencesKey("initial_balance")
+        private val SIMPLE_MODE = booleanPreferencesKey("simple_mode")
 
         /** Preset padrão: Groq (gratuito, compatível com API da OpenAI). */
         const val DEFAULT_BASE_URL = "https://api.groq.com/openai/v1/"
@@ -211,6 +214,26 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setInterviewJson(json: String) {
         context.dataStore.edit { it[INTERVIEW_JSON] = json }
+    }
+
+    /**
+     * Saldo inicial estimado (quanto a pessoa tinha ao começar).
+     * Saldo estimado = inicial + movimentações lançadas. Ajustável
+     * em Configurações sem virar lançamento falso.
+     */
+    val initialBalance: Flow<Double> =
+        context.dataStore.data.map { it[INITIAL_BALANCE] ?: 0.0 }
+
+    suspend fun setInitialBalance(value: Double) {
+        context.dataStore.edit { it[INITIAL_BALANCE] = value }
+    }
+
+    /** Modo simples (padrão): só o essencial na tela e na navegação. */
+    val simpleMode: Flow<Boolean> =
+        context.dataStore.data.map { it[SIMPLE_MODE] ?: true }
+
+    suspend fun setSimpleMode(enabled: Boolean) {
+        context.dataStore.edit { it[SIMPLE_MODE] = enabled }
     }
 
     suspend fun setNotificationMonitoring(enabled: Boolean) {

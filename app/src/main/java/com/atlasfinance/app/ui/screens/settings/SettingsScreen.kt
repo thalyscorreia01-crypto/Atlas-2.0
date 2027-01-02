@@ -49,6 +49,7 @@ fun SettingsScreen(
     val autoWeeklyReport by viewModel.autoWeeklyReportEnabled.collectAsState()
     val proactiveAlerts by viewModel.proactiveAlertsEnabled.collectAsState()
     val monthClose by viewModel.monthCloseEnabled.collectAsState()
+    val simpleMode by viewModel.simpleMode.collectAsState()
     var keyInput by remember { mutableStateOf("") }
     var urlInput by remember { mutableStateOf("") }
     var modelInput by remember { mutableStateOf("") }
@@ -265,6 +266,36 @@ fun SettingsScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = AtlasGreen)
                     ) {
                         Text("Abrir permissão de notificações do sistema")
+                    }
+                }
+            }
+
+            // Modo simples / completo
+            SectionHeader(Icons.Default.Bolt, "Modo do app")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Modo simples",
+                                color = AtlasTextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "Tela inicial limpa e só o essencial na " +
+                                    "navegação. Desligue para o modo " +
+                                    "completo, com todas as telas.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AtlasTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = simpleMode,
+                            onCheckedChange = { viewModel.setSimpleMode(it) }
+                        )
                     }
                 }
             }

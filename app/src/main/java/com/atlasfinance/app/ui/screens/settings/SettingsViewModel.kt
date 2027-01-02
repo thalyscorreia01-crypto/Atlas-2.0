@@ -25,6 +25,20 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val aiModel = settings.aiModel
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
+    val simpleMode = settings.simpleMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setSimpleMode(enabled: Boolean) {
+        viewModelScope.launch { settings.setSimpleMode(enabled) }
+    }
+
+    val initialBalance = settings.initialBalance
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    fun setInitialBalance(value: Double) {
+        viewModelScope.launch { settings.setInitialBalance(value) }
+    }
+
     val notificationEnabled = settings.notificationMonitoringEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 

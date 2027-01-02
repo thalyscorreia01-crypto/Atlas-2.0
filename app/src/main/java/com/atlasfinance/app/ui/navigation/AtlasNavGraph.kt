@@ -60,6 +60,14 @@ val bottomNavItems = listOf(
     Screen.Tools
 )
 
+/** Modo simples: só o essencial; o resto fica em "Mais". */
+val simpleNavItems = listOf(
+    Screen.Dashboard,
+    Screen.Transactions,
+    Screen.Ai,
+    Screen.Tools
+)
+
 @Composable
 fun AtlasNavGraph() {
     val context = LocalContext.current
@@ -91,6 +99,8 @@ fun AtlasNavGraph() {
         return
     }
 
+    val simpleMode by app.settingsRepository.simpleMode
+        .collectAsState(initial = true)
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -103,7 +113,7 @@ fun AtlasNavGraph() {
                 containerColor = AtlasBlack,
                 contentColor = AtlasGreen
             ) {
-                bottomNavItems.forEach { screen ->
+                (if (simpleMode) simpleNavItems else bottomNavItems).forEach { screen ->
                     val selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
                     NavigationBarItem(
                         icon = {
@@ -112,7 +122,18 @@ fun AtlasNavGraph() {
                                 contentDescription = screen.title
                             )
                         },
-                        label = { Text(screen.title, style = MaterialTheme.typography.labelSmall) },
+                        label = {
+                        Text(
+                            when {
+                                simpleMode && screen == Screen.Dashboard -> "Início"
+                                simpleMode && screen == Screen.Tools -> "Mais"
+                                simpleMode && screen == Screen.Transactions ->
+                                    "Movimentos"
+                                else -> screen.title
+                            },
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    },
                         selected = selected,
                         onClick = {
                             navController.navigate(screen.route) {
@@ -144,7 +165,14 @@ fun AtlasNavGraph() {
                 DashboardScreen(
                     onNavigateToReports = { navController.navigate(Screen.Reports.route) },
                     onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
-                    onNavigateToTools = { navController.navigate(Screen.Tools.route) }
+                    onNavigateToTools = { navController.navigate(Screen.Tools.route) },
+                    onNavigateToTransactions = {
+                        navController.navigate(Screen.Transactions.route)
+                    },
+                    onNavigateToCards = { navController.navigate(Screen.Cards.route) },
+                    onNavigateToPlanning = {
+                        navController.navigate(Screen.Planning.route)
+                    }
                 )
             }
             composable(Screen.Ai.route) { AiChatScreen() }
@@ -154,7 +182,11 @@ fun AtlasNavGraph() {
             composable(Screen.Tools.route) {
                 ToolsScreen(
                     onOpenInterview = { navController.navigate(Screen.Interview.route) },
-                    onOpenSpreadsheet = { navController.navigate(Screen.Spreadsheet.route) }
+                    onOpenSpreadsheet = { navController.navigate(Screen.Spreadsheet.route) },
+                    onOpenCards = { navController.navigate(Screen.Cards.route) },
+                    onOpenPlanning = { navController.navigate(Screen.Planning.route) },
+                    onOpenReports = { navController.navigate(Screen.Reports.route) },
+                    simpleMode = simpleMode
                 )
             }
             composable(Screen.Reports.route) { ReportsScreen(onBack = { navController.popBackStack() }) }

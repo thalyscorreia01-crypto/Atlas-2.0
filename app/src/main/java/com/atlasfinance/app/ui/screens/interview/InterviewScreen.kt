@@ -21,22 +21,140 @@ import com.atlasfinance.app.util.InterviewLogic
 import com.atlasfinance.app.util.Money
 
 /**
- * Entrevista inicial inteligente: conversa passo a passo antes da
- * página principal sobre renda, gastos do dia a dia, hábitos, dívidas,
- * meta e reserva — e fecha com retrato financeiro + plano de ação,
- * alimentando o app inteiro a partir das respostas.
+ * Entrevista inicial inteligente: UMA pergunta por tela, em conversa
+ * guiada e condicional (a próxima pergunta depende da resposta).
+ * Ex.: "Você mora sozinho?" -> aluguel ou divisão de contas;
+ * "Tem algum vício/hábito?" -> quanto gasta e quer reduzir, para
+ * cada um escolhido. Fecha com retrato + plano e alimenta o app.
  */
-private val STEP_TITLES = listOf(
-    "Vamos nos conhecer",
-    "Quanto entra",
-    "Gastos essenciais",
-    "Comida fora de casa",
-    "Hábitos do dia a dia",
-    "Cartão e dívidas",
-    "Sua meta",
-    "Como você se sente",
-    "Seu retrato e plano"
-)
+private sealed interface Question {
+    data object Welcome : Question
+    data object Works : Question
+    data object SalaryAmount : Question
+    data object SalaryDay : Question
+    data object IncomeSource : Question
+    data object ExtraAmount : Question
+    data object ExtraDay : Question
+    data object FoodVoucher : Question
+    data object FoodVoucherAmount : Question
+    data object FoodVoucherDay : Question
+    data object TransportVoucher : Question
+    data object TransportVoucherAmount : Question
+    data object ReceivedThisMonth : Question
+    data object InitialBalance : Question
+    data object LivesAlone : Question
+    data object Rent : Question
+    data object SharedBills : Question
+    data object HouseholdBills : Question
+    data object TransportMode : Question
+    data object TransportCost : Question
+    data object CooksAtHome : Question
+    data object Groceries : Question
+    data object DeliveryFreq : Question
+    data object DeliveryTicket : Question
+    data object DeliveryReduce : Question
+    data object Snacks : Question
+    data object HabitsPick : Question
+    data class HabitAmount(val key: String, val label: String) : Question
+    data class HabitReduce(val key: String, val label: String) : Question
+    data object Subscriptions : Question
+    data object HasCard : Question
+    data object CardLimit : Question
+    data object CardSpent : Question
+    data object CardFuture : Question
+    data object CardFutureCount : Question
+    data object CardClosing : Question
+    data object CardDue : Question
+    data object HasDebt : Question
+    data object DebtTotal : Question
+    data object DebtPayment : Question
+    data object HasGoal : Question
+    data object GoalName : Question
+    data object GoalTarget : Question
+    data object GoalMonths : Question
+    data object GoalSaved : Question
+    data object Emergency : Question
+    data object Feeling : Question
+    data object Focus : Question
+    data object Portrait : Question
+}
+
+/** Monta a fila de perguntas a partir das respostas (condicional). */
+private fun questionsFor(a: InterviewAnswers): List<Question> {
+    val q = mutableListOf<Question>(Question.Welcome, Question.Works)
+    if (a.works) {
+        q += Question.SalaryAmount
+        q += Question.SalaryDay
+    } else {
+        q += Question.IncomeSource
+        q += Question.ExtraAmount
+        q += Question.ExtraDay
+    }
+    q += Question.FoodVoucher
+    if (a.foodVoucher > 0 || foodVoucherYes) {
+        q += Question.FoodVoucherAmount
+        q += Question.FoodVoucherDay
+    }
+    q += Question.TransportVoucher
+    if (a.transportVoucher > 0 || transportVoucherYes) {
+        q += Question.TransportVoucherAmount
+    }
+    q += Question.ReceivedThisMonth
+    q += Question.InitialBalance
+    q += Question.LivesAlone
+    q += if (a.livesAlone) Question.Rent else Question.SharedBills
+    q += Question.HouseholdBills
+    q += Question.TransportMode
+    q += Question.TransportCost
+    q += Question.CooksAtHome
+    if (a.cooksAtHome) q += Question.Groceries
+    q += Question.DeliveryFreq
+    if (a.deliveryTimesPerWeek > 0) {
+        q += Question.DeliveryTicket
+        q += Question.DeliveryReduce
+    }
+    q += Question.Snacks
+    q += Question.HabitsPick
+    InterviewAnswers.HABITS
+        .filter { it.first != "assinaturas" && it.first in pickedHabits }
+        .forEach { (key, label) ->
+            q += Question.HabitAmount(key, label)
+            q += Question.HabitReduce(key, label)
+        }
+    q += Question.Subscriptions
+    q += Question.HasCard
+    if (a.hasCard) {
+        q += Question.CardLimit
+        q += Question.CardSpent
+        q += Question.CardFuture
+        if (a.cardFutureInstallmentsTotal > 0) q += Question.CardFutureCount
+        q += Question.CardClosing
+        q += Question.CardDue
+    }
+    q += Question.HasDebt
+    if (a.debtTotal > 0 || hasDebtYes) {
+        q += Question.DebtTotal
+        q += Question.DebtPayment
+    }
+    q += Question.HasGoal
+    if (a.hasGoal) {
+        q += Question.GoalName
+        q += Question.GoalTarget
+        q += Question.GoalMonths
+        q += Question.GoalSaved
+    }
+    q += Question.Emergency
+    q += Question.Feeling
+    q += Question.Focus
+    q += Question.Portrait
+    return q
+}
+
+// Escolhas "sim" que ainda não viraram valor (para a fila condicional).
+private var foodVoucherYes = false
+private var transportVoucherYes = false
+private var hasDebtYes = false
+private var pickedHabits: Set<String> = emptySet()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,13 +168,30 @@ fun InterviewScreen(
     val loaded by viewModel.loaded.collectAsState()
     val saving by viewModel.saving.collectAsState()
     val welcome by viewModel.welcome.collectAsState()
-    var step by remember { mutableIntStateOf(0) }
+    var index by remember { mutableIntStateOf(0) }
     var applyBudgets by remember { mutableStateOf(true) }
     var applyGoal by remember { mutableStateOf(true) }
-    val lastStep = STEP_TITLES.lastIndex
+    // Estado local das escolhas condicionais (sincroniza com respostas).
+    var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var voucherFood by remember { mutableStateOf(false) }
+    var voucherTransport by remember { mutableStateOf(false) }
+    var debtYes by remember { mutableStateOf(false) }
+    pickedHabits = picked
+    foodVoucherYes = voucherFood
+    transportVoucherYes = voucherTransport
+    hasDebtYes = debtYes
 
-    LaunchedEffect(step) {
-        if (step == lastStep) viewModel.refreshWelcome()
+    val questions = questionsFor(answers)
+    val safeIndex = index.coerceIn(0, questions.lastIndex)
+    val question = questions[safeIndex]
+    val isLast = safeIndex == questions.lastIndex
+
+    LaunchedEffect(question) {
+        if (question == Question.Portrait) viewModel.refreshWelcome()
+    }
+
+    fun next() {
+        if (!isLast) index = safeIndex + 1
     }
 
     Scaffold(
@@ -64,14 +199,16 @@ fun InterviewScreen(
             TopAppBar(
                 title = {
                     Text(
-                        if (isFirstRun) "Entrevista inicial" else "Meu perfil financeiro",
+                        if (isFirstRun) "Entrevista inicial"
+                        else "Meu perfil financeiro",
                         fontWeight = FontWeight.Bold
                     )
                 },
                 navigationIcon = {
-                    if (step > 0 || onBack != null) {
+                    if (safeIndex > 0 || onBack != null) {
                         IconButton(onClick = {
-                            if (step > 0) step-- else onBack?.invoke()
+                            if (safeIndex > 0) index = safeIndex - 1
+                            else onBack?.invoke()
                         }) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack, "Voltar",
@@ -95,68 +232,56 @@ fun InterviewScreen(
             ) { CircularProgressIndicator(color = AtlasGreen) }
             return@Scaffold
         }
-        Column(
-            Modifier.fillMaxSize().padding(padding).padding(16.dp)
-        ) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
             LinearProgressIndicator(
-                progress = { (step + 1f) / STEP_TITLES.size },
+                progress = { (safeIndex + 1f) / questions.size },
                 modifier = Modifier.fillMaxWidth(),
                 color = AtlasGreen,
                 trackColor = AtlasCard
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Passo ${step + 1} de ${STEP_TITLES.size} · ${STEP_TITLES[step]}",
-                style = MaterialTheme.typography.labelMedium,
-                color = AtlasTextSecondary
-            )
-            Spacer(Modifier.height(16.dp))
-
+            Spacer(Modifier.height(24.dp))
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                when (step) {
-                    0 -> WelcomeStep()
-                    1 -> IncomeStep(answers) { viewModel.update(it) }
-                    2 -> EssentialsStep(answers) { viewModel.update(it) }
-                    3 -> FoodOutStep(answers) { viewModel.update(it) }
-                    4 -> HabitsStep(answers) { viewModel.update(it) }
-                    5 -> DebtsStep(answers) { viewModel.update(it) }
-                    6 -> GoalStep(answers) { viewModel.update(it) }
-                    7 -> FeelingStep(answers) { viewModel.update(it) }
-                    else -> PortraitStep(
-                        answers = answers,
-                        welcome = welcome,
-                        applyBudgets = applyBudgets,
-                        onApplyBudgets = { applyBudgets = it },
-                        applyGoal = applyGoal,
-                        onApplyGoal = { applyGoal = it }
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
+                QuestionContent(
+                    question = question,
+                    a = answers,
+                    update = { viewModel.update(it) },
+                    picked = picked,
+                    onPicked = { picked = it },
+                    onVoucherFood = { voucherFood = it },
+                    onVoucherTransport = { voucherTransport = it },
+                    onDebtYes = { debtYes = it },
+                    welcome = welcome,
+                    applyBudgets = applyBudgets,
+                    onApplyBudgets = { applyBudgets = it },
+                    applyGoal = applyGoal,
+                    onApplyGoal = { applyGoal = it },
+                    onAnswerAndNext = { next() }
+                )
             }
-
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isFirstRun && step < lastStep) {
+                if (isFirstRun && !isLast) {
                     TextButton(onClick = { viewModel.skip(onDone) }) {
                         Text("Fazer depois", color = AtlasTextSecondary)
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (step > 0) {
-                    OutlinedButton(onClick = { step-- }) { Text("Voltar") }
+                if (!isLast && question != Question.Welcome) {
+                    TextButton(onClick = { next() }) {
+                        Text("Pular", color = AtlasTextSecondary)
+                    }
                 }
                 Button(
                     onClick = {
-                        if (step < lastStep) {
-                            step++
-                        } else {
+                        if (isLast) {
                             viewModel.finish(applyBudgets, applyGoal, onDone)
+                        } else {
+                            next()
                         }
                     },
                     enabled = !saving,
@@ -167,8 +292,8 @@ fun InterviewScreen(
                     Text(
                         when {
                             saving -> "Salvando..."
-                            step == 0 -> "Começar"
-                            step == lastStep -> "Entrar no Atlas"
+                            question == Question.Welcome -> "Começar"
+                            isLast -> "Entrar no Atlas"
                             else -> "Continuar"
                         },
                         fontWeight = FontWeight.Bold
@@ -180,42 +305,69 @@ fun InterviewScreen(
 }
 
 @Composable
-private fun StepTitle(text: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun Ask(title: String, subtitle: String = "") {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text,
+            title,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = AtlasTextPrimary
         )
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = AtlasTextSecondary
-        )
+        if (subtitle.isNotBlank()) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = AtlasTextSecondary
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChoiceChips(
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.forEach { (value, label) ->
+            FilterChip(
+                selected = selected == value,
+                onClick = { onSelect(value) },
+                label = { Text(label) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
 @Composable
-private fun WelcomeStep() {
-    StepTitle(
-        "Oi! Eu sou o Atlas 👋",
-        "Antes de entrar, quero te conhecer um pouco para ajudar de " +
-            "verdade com seu dinheiro — não só registrar gasto. São " +
-            "algumas perguntas rápidas sobre quanto entra, seus gastos " +
-            "do dia a dia, hábitos, dívidas e sua meta.\n\n" +
-            "Sem julgamento e sem resposta certa: quanto mais honesto, " +
-            "melhor o plano que eu monto para você no final. Suas " +
-            "respostas ficam só neste aparelho."
-    )
+private fun YesNo(
+    yesLabel: String = "Sim",
+    noLabel: String = "Não",
+    onAnswer: (Boolean) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+            onClick = { onAnswer(true) },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AtlasGreen, contentColor = AtlasBlack
+            ),
+            modifier = Modifier.weight(1f)
+        ) { Text(yesLabel, fontWeight = FontWeight.Bold) }
+        OutlinedButton(
+            onClick = { onAnswer(false) },
+            modifier = Modifier.weight(1f)
+        ) { Text(noLabel) }
+    }
 }
 
 @Composable
 private fun MoneyField(
     label: String,
     value: Double,
-    onValue: (Double) -> Unit,
-    modifier: Modifier = Modifier
+    onValue: (Double) -> Unit
 ) {
     var text by remember(value) {
         mutableStateOf(if (value > 0) formatPlain(value) else "")
@@ -230,7 +382,7 @@ private fun MoneyField(
         prefix = { Text("R$ ") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
     )
 }
 
@@ -257,324 +409,538 @@ private fun DayField(label: String, day: Int, onDay: (Int) -> Unit) {
     )
 }
 
-@Composable
-private fun IncomeStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
-    StepTitle(
-        "Quanto entra por mês?",
-        "Salário, bicos, benefícios — tudo que costuma cair. " +
-            "Se varia, coloca uma média honesta."
-    )
-    MoneyField("Salário / renda principal", a.salary, { update(a.copy(salary = it)) })
-    DayField("Dia que recebe", a.salaryDay) { update(a.copy(salaryDay = it)) }
-    MoneyField(
-        "Outras entradas (bicos, benefícios...)",
-        a.extraIncome, { update(a.copy(extraIncome = it)) }
-    )
-}
-
-@Composable
-private fun EssentialsStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
-    StepTitle(
-        "Gastos essenciais do mês",
-        "O básico para viver: moradia, contas, transporte e mercado. " +
-            "Valores aproximados já ajudam muito."
-    )
-    MoneyField("Moradia (aluguel etc.)", a.housing, { update(a.copy(housing = it)) })
-    MoneyField(
-        "Contas da casa (luz, água, internet, celular)",
-        a.householdBills, { update(a.copy(householdBills = it)) }
-    )
-    MoneyField("Transporte", a.transport, { update(a.copy(transport = it)) })
-    MoneyField(
-        "Mercado / comida em casa", a.groceries,
-        { update(a.copy(groceries = it)) }
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FoodOutStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
-    StepTitle(
-        "Comida fora de casa",
-        "Delivery, lanche, restaurante. É aqui que muita gente " +
-            "descobre para onde o dinheiro está vazando."
-    )
-    Text(
-        "Quantas vezes por semana você pede delivery?",
-        color = AtlasTextPrimary, fontWeight = FontWeight.SemiBold
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(0.0, 1.0, 2.0, 3.0, 5.0, 7.0).forEach { times ->
-            FilterChip(
-                selected = a.deliveryTimesPerWeek == times,
-                onClick = { update(a.copy(deliveryTimesPerWeek = times)) },
-                label = { Text(if (times == 0.0) "Nunca" else "${times.toInt()}x") }
+private fun QuestionContent(
+    question: Question,
+    a: InterviewAnswers,
+    update: (InterviewAnswers) -> Unit,
+    picked: Set<String>,
+    onPicked: (Set<String>) -> Unit,
+    onVoucherFood: (Boolean) -> Unit,
+    onVoucherTransport: (Boolean) -> Unit,
+    onDebtYes: (Boolean) -> Unit,
+    welcome: String,
+    applyBudgets: Boolean,
+    onApplyBudgets: (Boolean) -> Unit,
+    applyGoal: Boolean,
+    onApplyGoal: (Boolean) -> Unit,
+    onAnswerAndNext: () -> Unit
+) {
+    when (question) {
+        Question.Welcome -> Ask(
+            "Oi! Eu sou o Atlas 👋",
+            "Vou te fazer algumas perguntas, uma de cada vez, para " +
+                "entender seu dinheiro e ajudar de verdade. Sem " +
+                "julgamento e sem resposta certa — suas respostas " +
+                "ficam só neste aparelho."
+        )
+        Question.Works -> {
+            Ask("Você trabalha atualmente?")
+            YesNo(onAnswer = { yes ->
+                update(a.copy(works = yes))
+                onAnswerAndNext()
+            })
+        }
+        Question.SalaryAmount -> {
+            Ask(
+                "Quanto você ganha por mês?",
+                "Se varia, coloca uma média honesta."
+            )
+            MoneyField("Salário / renda principal", a.salary) {
+                update(a.copy(salary = it))
+            }
+        }
+        Question.SalaryDay -> {
+            Ask("Que dia o salário cai?")
+            DayField("Dia do mês", a.salaryDay) {
+                update(a.copy(salaryDay = it))
+            }
+        }
+        Question.IncomeSource -> {
+            Ask("De onde vem seu dinheiro hoje?")
+            ChoiceChips(
+                listOf(
+                    "Benefício" to "Benefício (bolsa, auxílio...)",
+                    "Bicos" to "Bicos / trabalhos avulsos",
+                    "Família" to "Ajuda da família",
+                    "Outras entradas" to "Outra fonte"
+                ),
+                selected = a.extraIncomeLabel,
+                onSelect = {
+                    update(a.copy(extraIncomeLabel = it, incomeSource = it))
+                    onAnswerAndNext()
+                }
             )
         }
-    }
-    if (a.deliveryTimesPerWeek > 0) {
-        MoneyField(
-            "Valor típico de cada pedido", a.deliveryTicket,
-            { update(a.copy(deliveryTicket = it)) }
-        )
-        val monthly = InterviewLogic.deliveryMonthly(a)
-        Text(
-            "Isso dá cerca de ${Money.formatBrl(monthly)} por mês em delivery.",
-            color = AtlasCyan, style = MaterialTheme.typography.bodyMedium
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = a.reduceDelivery,
-                onCheckedChange = { update(a.copy(reduceDelivery = it)) }
-            )
-            Text(
-                "Quero reduzir o delivery",
-                color = AtlasTextPrimary
-            )
+        Question.ExtraAmount -> {
+            Ask("Quanto entra por mês, mais ou menos?")
+            MoneyField("Valor mensal", a.extraIncome) {
+                update(a.copy(extraIncome = it))
+            }
         }
-    }
-    MoneyField(
-        "Lanches e restaurantes por mês (estimativa)",
-        a.snacksMonthly, { update(a.copy(snacksMonthly = it)) }
-    )
-}
-
-@Composable
-private fun HabitsStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
-    StepTitle(
-        "Hábitos do dia a dia",
-        "Todo mundo tem os seus — aqui não tem julgamento, só " +
-            "acompanhamento. Marca quanto você gasta por mês com cada " +
-            "um (pode deixar zero) e, se quiser, quais quer reduzir. " +
-            "Eu só mostro o impacto e o progresso."
-    )
-    InterviewAnswers.HABITS.forEach { (key, label) ->
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = AtlasCard)
-        ) {
-            Column(
-                Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MoneyField(label, a.habitMonthly(key), { value ->
-                    update(
-                        when (key) {
-                            "cigarro" -> a.copy(smokingMonthly = value)
-                            "bebida" -> a.copy(alcoholMonthly = value)
-                            "apostas" -> a.copy(bettingMonthly = value)
-                            "assinaturas" -> a.copy(subscriptionsMonthly = value)
-                            else -> a.copy(impulseMonthly = value)
+        Question.ExtraDay -> {
+            Ask("Que dia costuma cair?")
+            DayField("Dia do mês", a.extraIncomeDay) {
+                update(a.copy(extraIncomeDay = it))
+            }
+        }
+        Question.FoodVoucher -> {
+            Ask(
+                "Você recebe vale ou auxílio alimentação?",
+                "Aquele dinheiro carimbado só para comida."
+            )
+            YesNo(onAnswer = { yes ->
+                onVoucherFood(yes)
+                if (!yes) update(a.copy(foodVoucher = 0.0))
+                onAnswerAndNext()
+            })
+        }
+        Question.FoodVoucherAmount -> {
+            Ask("Quanto vem de vale alimentação por mês?")
+            MoneyField("Vale alimentação", a.foodVoucher) {
+                update(a.copy(foodVoucher = it))
+            }
+        }
+        Question.FoodVoucherDay -> {
+            Ask("Que dia o vale alimentação cai?")
+            DayField("Dia do mês", a.foodVoucherDay) {
+                update(a.copy(foodVoucherDay = it))
+            }
+        }
+        Question.TransportVoucher -> {
+            Ask("E vale transporte, você recebe?")
+            YesNo(onAnswer = { yes ->
+                onVoucherTransport(yes)
+                if (!yes) update(a.copy(transportVoucher = 0.0))
+                onAnswerAndNext()
+            })
+        }
+        Question.TransportVoucherAmount -> {
+            Ask("Quanto vem de vale transporte por mês?")
+            MoneyField("Vale transporte", a.transportVoucher) {
+                update(a.copy(transportVoucher = it))
+            }
+        }
+        Question.ReceivedThisMonth -> {
+            Ask(
+                "Dessas rendas, quais já caíram neste mês?",
+                "Assim eu sei o que você já tem e o que ainda falta " +
+                    "entrar — sem contar duas vezes."
+            )
+            val sources = buildList {
+                if (a.salary > 0) add("Salário")
+                if (a.extraIncome > 0) add(a.extraIncomeLabel)
+                if (a.foodVoucher > 0) add("Vale alimentação")
+                if (a.transportVoucher > 0) add("Vale transporte")
+            }
+            if (sources.isEmpty()) {
+                Text(
+                    "Nenhuma renda informada ainda — pode continuar.",
+                    color = AtlasTextSecondary
+                )
+            }
+            sources.forEach { source ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = source in a.receivedThisMonth,
+                        onCheckedChange = { checked ->
+                            update(
+                                a.copy(
+                                    receivedThisMonth = if (checked) {
+                                        a.receivedThisMonth + source
+                                    } else {
+                                        a.receivedThisMonth - source
+                                    }
+                                )
+                            )
                         }
                     )
-                })
-                if (a.habitMonthly(key) > 0) {
+                    Text("Já caiu: $source", color = AtlasTextPrimary)
+                }
+            }
+        }
+        Question.InitialBalance -> {
+            Ask(
+                "Quanto você tem hoje, mais ou menos?",
+                "Entre conta e dinheiro vivo. É o ponto de partida " +
+                    "para eu estimar seu saldo — dá para corrigir depois."
+            )
+            MoneyField("Saldo de hoje (estimado)", a.initialBalance) {
+                update(a.copy(initialBalance = it))
+            }
+        }
+        Question.LivesAlone -> {
+            Ask("Você mora sozinho?")
+            YesNo(onAnswer = { yes ->
+                update(a.copy(livesAlone = yes))
+                onAnswerAndNext()
+            })
+        }
+        Question.Rent -> {
+            Ask("Quanto é o aluguel?")
+            MoneyField("Aluguel mensal", a.housing) {
+                update(a.copy(housing = it))
+            }
+        }
+        Question.SharedBills -> {
+            Ask(
+                "Você divide as contas da casa?",
+                "Quanto sai do seu bolso por mês com moradia?"
+            )
+            MoneyField("Sua parte da moradia", a.housing) {
+                update(a.copy(housing = it))
+            }
+        }
+        Question.HouseholdBills -> {
+            Ask(
+                "E as contas da casa?",
+                "Luz, água, internet, celular — sua parte mensal."
+            )
+            MoneyField("Contas da casa", a.householdBills) {
+                update(a.copy(householdBills = it))
+            }
+        }
+        Question.TransportMode -> {
+            Ask("Como você se locomove no dia a dia?")
+            ChoiceChips(
+                listOf(
+                    "Ônibus" to "Ônibus / transporte público",
+                    "Moto" to "Moto",
+                    "Carro" to "Carro",
+                    "Aplicativo" to "Aplicativo (Uber etc.)",
+                    "A pé/bike" to "A pé / bicicleta"
+                ),
+                selected = a.transportMode,
+                onSelect = {
+                    update(a.copy(transportMode = it))
+                    onAnswerAndNext()
+                }
+            )
+        }
+        Question.TransportCost -> {
+            Ask("Quanto você gasta com transporte por mês?")
+            MoneyField("Transporte mensal", a.transport) {
+                update(a.copy(transport = it))
+            }
+        }
+        Question.CooksAtHome -> {
+            Ask("Você cozinha em casa na maior parte dos dias?")
+            YesNo(onAnswer = { yes ->
+                update(a.copy(cooksAtHome = yes))
+                onAnswerAndNext()
+            })
+        }
+        Question.Groceries -> {
+            Ask("Quanto vai de mercado por mês?")
+            MoneyField("Mercado mensal", a.groceries) {
+                update(a.copy(groceries = it))
+            }
+        }
+        Question.DeliveryFreq -> {
+            Ask("Quantas vezes por semana você pede delivery?")
+            ChoiceChips(
+                listOf(
+                    "0" to "Nunca", "1" to "1x", "2" to "2x",
+                    "3" to "3x", "5" to "5x", "7" to "Todo dia"
+                ),
+                selected = a.deliveryTimesPerWeek.toInt().toString(),
+                onSelect = {
+                    update(a.copy(deliveryTimesPerWeek = it.toDouble()))
+                    onAnswerAndNext()
+                }
+            )
+        }
+        Question.DeliveryTicket -> {
+            Ask("Quanto custa um pedido típico?")
+            MoneyField("Valor por pedido", a.deliveryTicket) {
+                update(a.copy(deliveryTicket = it))
+            }
+            if (a.deliveryTicket > 0) {
+                Text(
+                    "Isso dá cerca de " +
+                        "${Money.formatBrl(InterviewLogic.deliveryMonthly(a))} " +
+                        "por mês em delivery.",
+                    color = AtlasCyan
+                )
+            }
+        }
+        Question.DeliveryReduce -> {
+            Ask("Quer que eu te ajude a reduzir o delivery?")
+            YesNo(
+                yesLabel = "Quero reduzir",
+                noLabel = "Tá bom assim",
+                onAnswer = { yes ->
+                    update(a.copy(reduceDelivery = yes))
+                    onAnswerAndNext()
+                }
+            )
+        }
+        Question.Snacks -> {
+            Ask(
+                "E lanches/restaurantes fora do delivery?",
+                "Estimativa mensal, pode ser zero."
+            )
+            MoneyField("Lanches por mês", a.snacksMonthly) {
+                update(a.copy(snacksMonthly = it))
+            }
+        }
+        Question.HabitsPick -> {
+            Ask(
+                "Você tem algum vício ou hábito que pesa no bolso?",
+                "Sem julgamento — todo mundo tem os seus. Marca os " +
+                    "que você tem; eu só acompanho e mostro o impacto."
+            )
+            InterviewAnswers.HABITS
+                .filter { it.first != "assinaturas" }
+                .forEach { (key, label) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
-                            checked = key in a.reduceHabits,
+                            checked = key in picked,
                             onCheckedChange = { checked ->
-                                update(
-                                    a.copy(
-                                        reduceHabits = if (checked) {
-                                            a.reduceHabits + key
-                                        } else {
-                                            a.reduceHabits - key
-                                        }
-                                    )
+                                onPicked(
+                                    if (checked) picked + key else picked - key
                                 )
                             }
                         )
-                        Text("Quero reduzir isso", color = AtlasTextPrimary)
+                        Text(label, color = AtlasTextPrimary)
                     }
                 }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DebtsStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
-    StepTitle(
-        "Cartão e dívidas",
-        "Sem vergonha: saber o tamanho real é o primeiro passo " +
-            "para sair delas. Se não tem, é só continuar."
-    )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(
-            checked = a.hasCard,
-            onCheckedChange = { update(a.copy(hasCard = it)) }
-        )
-        Spacer(Modifier.width(10.dp))
-        Text("Tenho cartão de crédito", color = AtlasTextPrimary)
-    }
-    if (a.hasCard) {
-        Text(
-            "Seu cartão já está gasto? Quanto da fatura/limite já foi? " +
-                "Informa a situação real de hoje que eu considero isso " +
-                "em tudo: limite livre, previsão e alertas.",
-            color = AtlasCyan,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        MoneyField(
-            "Limite total do cartão", a.cardLimit,
-            { update(a.copy(cardLimit = it)) }
-        )
-        MoneyField(
-            "Quanto já está gasto (fatura atual)", a.cardInvoice,
-            { update(a.copy(cardInvoice = it)) }
-        )
-        MoneyField(
-            "Parcelas futuras já comprometidas (total)",
-            a.cardFutureInstallmentsTotal,
-            { update(a.copy(cardFutureInstallmentsTotal = it)) }
-        )
-        if (a.cardFutureInstallmentsTotal > 0) {
             Text(
-                "Em quantas parcelas?",
-                color = AtlasTextPrimary, fontWeight = FontWeight.SemiBold
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(2, 3, 6, 10, 12).forEach { count ->
-                    FilterChip(
-                        selected = a.cardFutureInstallmentsCount == count,
-                        onClick = {
-                            update(a.copy(cardFutureInstallmentsCount = count))
-                        },
-                        label = { Text("${count}x") }
-                    )
-                }
-            }
-        }
-        if (a.cardLimit > 0) {
-            val committed = a.cardInvoice + a.cardFutureInstallmentsTotal
-            val free = a.cardLimit - committed
-            Text(
-                "Comprometido: ${Money.formatBrl(committed)} de " +
-                    "${Money.formatBrl(a.cardLimit)} — livre de verdade: " +
-                    Money.formatBrl(maxOf(0.0, free)) +
-                    if (free < 0) " (limite estourado!)" else "",
-                color = if (free < 0) MaterialTheme.colorScheme.error else AtlasGreen,
-                fontWeight = FontWeight.SemiBold
+                "Nenhum? É só continuar.",
+                color = AtlasTextSecondary,
+                style = MaterialTheme.typography.bodySmall
             )
         }
-        DayField("Dia de fechamento da fatura", a.cardClosingDay) {
-            update(a.copy(cardClosingDay = it))
-        }
-        DayField("Dia de vencimento da fatura", a.cardDueDay) {
-            update(a.copy(cardDueDay = it))
-        }
-    }
-    MoneyField(
-        "Total que devo (empréstimos, fiado, parcelamentos...)",
-        a.debtTotal, { update(a.copy(debtTotal = it)) }
-    )
-    if (a.debtTotal > 0) {
-        MoneyField(
-            "Quanto pago por mês dessa dívida",
-            a.debtMonthlyPayment, { update(a.copy(debtMonthlyPayment = it)) }
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GoalStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
-    StepTitle(
-        "Você tem alguma meta?",
-        "Uma moto, um celular, uma viagem, sair do aluguel... " +
-            "Com meta clara, eu calculo quanto guardar por semana " +
-            "e te mantenho no caminho."
-    )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Switch(
-            checked = a.hasGoal,
-            onCheckedChange = { update(a.copy(hasGoal = it)) }
-        )
-        Spacer(Modifier.width(10.dp))
-        Text("Tenho uma meta", color = AtlasTextPrimary)
-    }
-    if (a.hasGoal) {
-        OutlinedTextField(
-            value = a.goalName,
-            onValueChange = { update(a.copy(goalName = it)) },
-            label = { Text("Qual é a meta? (ex.: Moto)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        MoneyField(
-            "Quanto custa", a.goalTarget,
-            { update(a.copy(goalTarget = it)) }
-        )
-        Text(
-            "Em quanto tempo quer atingir?",
-            color = AtlasTextPrimary, fontWeight = FontWeight.SemiBold
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(3, 6, 12, 24).forEach { months ->
-                FilterChip(
-                    selected = a.goalMonths == months,
-                    onClick = { update(a.copy(goalMonths = months)) },
-                    label = {
-                        Text(
-                            if (months >= 12) "${months / 12} ano(s)"
-                            else "$months meses"
-                        )
+        is Question.HabitAmount -> {
+            Ask("Quanto você gasta com ${question.label.lowercase()}?")
+            MoneyField(
+                "Por mês, mais ou menos",
+                a.habitMonthly(question.key)
+            ) { value ->
+                update(
+                    when (question.key) {
+                        "cigarro" -> a.copy(smokingMonthly = value)
+                        "bebida" -> a.copy(alcoholMonthly = value)
+                        "apostas" -> a.copy(bettingMonthly = value)
+                        else -> a.copy(impulseMonthly = value)
                     }
                 )
             }
         }
-        MoneyField(
-            "Já guardou algum dinheiro para ela? Quanto?",
-            a.goalSaved, { update(a.copy(goalSaved = it)) }
+        is Question.HabitReduce -> {
+            Ask("Quer que eu te ajude a reduzir ${question.label.lowercase()}?")
+            YesNo(
+                yesLabel = "Quero reduzir",
+                noLabel = "Só acompanhar",
+                onAnswer = { yes ->
+                    update(
+                        a.copy(
+                            reduceHabits = if (yes) {
+                                a.reduceHabits + question.key
+                            } else {
+                                a.reduceHabits - question.key
+                            }
+                        )
+                    )
+                    onAnswerAndNext()
+                }
+            )
+        }
+        Question.Subscriptions -> {
+            Ask(
+                "Quais assinaturas você paga todo mês?",
+                "Streaming, música, apps... soma tudo numa estimativa."
+            )
+            MoneyField("Assinaturas por mês", a.subscriptionsMonthly) {
+                update(a.copy(subscriptionsMonthly = it))
+            }
+        }
+        Question.HasCard -> {
+            Ask("Você tem cartão de crédito?")
+            YesNo(onAnswer = { yes ->
+                update(a.copy(hasCard = yes))
+                onAnswerAndNext()
+            })
+        }
+        Question.CardLimit -> {
+            Ask("Qual é o limite total do cartão?")
+            MoneyField("Limite total", a.cardLimit) {
+                update(a.copy(cardLimit = it))
+            }
+        }
+        Question.CardSpent -> {
+            Ask(
+                "Ele já está gasto? Quanto da fatura já foi?",
+                "Informa a situação real de hoje que eu considero " +
+                    "isso em tudo: limite livre, previsão e alertas."
+            )
+            MoneyField("Fatura atual (já gasto)", a.cardInvoice) {
+                update(a.copy(cardInvoice = it))
+            }
+            if (a.cardLimit > 0) {
+                Text(
+                    "Livre até aqui: " +
+                        Money.formatBrl(maxOf(0.0, a.cardLimit - a.cardInvoice)),
+                    color = AtlasGreen, fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        Question.CardFuture -> {
+            Ask(
+                "Tem parcelas futuras já comprometidas?",
+                "Compras parceladas que ainda vão cair nas próximas " +
+                    "faturas. Soma o total que falta."
+            )
+            MoneyField(
+                "Total em parcelas futuras",
+                a.cardFutureInstallmentsTotal
+            ) { update(a.copy(cardFutureInstallmentsTotal = it)) }
+        }
+        Question.CardFutureCount -> {
+            Ask("Em quantas parcelas isso está dividido?")
+            ChoiceChips(
+                listOf(2, 3, 6, 10, 12).map { "${it}" to "${it}x" },
+                selected = a.cardFutureInstallmentsCount.toString(),
+                onSelect = {
+                    update(a.copy(cardFutureInstallmentsCount = it.toInt()))
+                    onAnswerAndNext()
+                }
+            )
+        }
+        Question.CardClosing -> {
+            Ask("Que dia a fatura fecha?")
+            DayField("Dia de fechamento", a.cardClosingDay) {
+                update(a.copy(cardClosingDay = it))
+            }
+        }
+        Question.CardDue -> {
+            Ask("E que dia ela vence?")
+            DayField("Dia de vencimento", a.cardDueDay) {
+                update(a.copy(cardDueDay = it))
+            }
+        }
+        Question.HasDebt -> {
+            Ask(
+                "Você tem alguma dívida?",
+                "Empréstimo, fiado, parcelamento fora do cartão. " +
+                    "Sem vergonha: saber o tamanho é o primeiro passo."
+            )
+            YesNo(onAnswer = { yes ->
+                onDebtYes(yes)
+                if (!yes) update(a.copy(debtTotal = 0.0, debtMonthlyPayment = 0.0))
+                onAnswerAndNext()
+            })
+        }
+        Question.DebtTotal -> {
+            Ask("Quanto você deve no total?")
+            MoneyField("Total da dívida", a.debtTotal) {
+                update(a.copy(debtTotal = it))
+            }
+        }
+        Question.DebtPayment -> {
+            Ask("Quanto você paga por mês dessa dívida?")
+            MoneyField("Parcela mensal", a.debtMonthlyPayment) {
+                update(a.copy(debtMonthlyPayment = it))
+            }
+        }
+        Question.HasGoal -> {
+            Ask("Você tem alguma meta?")
+            YesNo(onAnswer = { yes ->
+                update(a.copy(hasGoal = yes))
+                onAnswerAndNext()
+            })
+        }
+        Question.GoalName -> {
+            Ask("Qual é a meta?", "Ex.: moto, celular, viagem, sair do aluguel.")
+            OutlinedTextField(
+                value = a.goalName,
+                onValueChange = { update(a.copy(goalName = it)) },
+                label = { Text("Sua meta") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Question.GoalTarget -> {
+            Ask("Quanto ela custa?")
+            MoneyField("Valor da meta", a.goalTarget) {
+                update(a.copy(goalTarget = it))
+            }
+        }
+        Question.GoalMonths -> {
+            Ask("Em quanto tempo quer atingir?")
+            ChoiceChips(
+                listOf(
+                    "3" to "3 meses", "6" to "6 meses",
+                    "12" to "1 ano", "24" to "2 anos"
+                ),
+                selected = a.goalMonths.toString(),
+                onSelect = {
+                    update(a.copy(goalMonths = it.toInt()))
+                    onAnswerAndNext()
+                }
+            )
+        }
+        Question.GoalSaved -> {
+            Ask("Já guardou algum dinheiro para ela? Quanto?")
+            MoneyField("Já guardado para a meta", a.goalSaved) {
+                update(a.copy(goalSaved = it))
+            }
+        }
+        Question.Emergency -> {
+            Ask(
+                "Tem algum dinheiro guardado para emergência?",
+                "Reserva para imprevisto. Pode ser zero, sem problema."
+            )
+            MoneyField("Reserva guardada hoje", a.emergencySaved) {
+                update(a.copy(emergencySaved = it))
+            }
+        }
+        Question.Feeling -> {
+            Ask("Como você se sente com seu dinheiro hoje?")
+            ChoiceChips(
+                listOf(
+                    "apertado" to "Apertado 😖",
+                    "ok" to "Mais ou menos 😐",
+                    "sobrando" to "Sobrando 😌"
+                ),
+                selected = a.feeling,
+                onSelect = {
+                    update(a.copy(feeling = it))
+                    onAnswerAndNext()
+                }
+            )
+        }
+        Question.Focus -> {
+            Ask("O que você mais quer melhorar?")
+            ChoiceChips(
+                listOf(
+                    "Parar de ficar no vermelho" to "Parar de ficar no vermelho",
+                    "Guardar para minha meta" to "Guardar para minha meta",
+                    "Sair das dívidas" to "Sair das dívidas",
+                    "Controlar os gastos do dia a dia" to
+                        "Controlar os gastos do dia a dia",
+                    "Só organizar e enxergar para onde vai" to
+                        "Só organizar e enxergar para onde vai"
+                ),
+                selected = a.improveFocus,
+                onSelect = {
+                    update(a.copy(improveFocus = it))
+                    onAnswerAndNext()
+                }
+            )
+        }
+        Question.Portrait -> PortraitStep(
+            answers = a,
+            welcome = welcome,
+            applyBudgets = applyBudgets,
+            onApplyBudgets = onApplyBudgets,
+            applyGoal = applyGoal,
+            onApplyGoal = onApplyGoal
         )
     }
-    MoneyField(
-        "E reserva guardada hoje (para emergência)?",
-        a.emergencySaved, { update(a.copy(emergencySaved = it)) }
-    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FeelingStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
-    StepTitle(
-        "Como você se sente com seu dinheiro hoje?",
-        "Isso me ajuda a calibrar o tom dos alertas e das sugestões."
-    )
-    listOf(
-        "apertado" to "Apertado 😖",
-        "ok" to "Mais ou menos 😐",
-        "sobrando" to "Sobrando 😌"
-    ).forEach { (value, label) ->
-        FilterChip(
-            selected = a.feeling == value,
-            onClick = { update(a.copy(feeling = value)) },
-            label = { Text(label) },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-    Text(
-        "O que você mais quer melhorar?",
-        color = AtlasTextPrimary, fontWeight = FontWeight.SemiBold
-    )
-    listOf(
-        "Parar de ficar no vermelho",
-        "Guardar para minha meta",
-        "Sair das dívidas",
-        "Controlar os gastos do dia a dia",
-        "Só organizar e enxergar para onde vai"
-    ).forEach { option ->
-        FilterChip(
-            selected = a.improveFocus == option,
-            onClick = { update(a.copy(improveFocus = option)) },
-            label = { Text(option) },
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
 private fun PortraitStep(
     answers: InterviewAnswers,
     welcome: String,

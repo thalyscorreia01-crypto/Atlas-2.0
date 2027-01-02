@@ -33,6 +33,29 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     val goals = repo.getAllGoals()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val bills = repo.getAllBills()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val cards = repo.getAllCards()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val simpleMode = app.settingsRepository.simpleMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val initialBalance = app.settingsRepository.initialBalance
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    /** Marca renda esperada como recebida (um toque, sem duplicar). */
+    fun markIncomeReceived(bill: com.atlasfinance.app.data.local.entity.BillEntity) {
+        viewModelScope.launch {
+            repo.markIncomeReceived(
+                bill,
+                com.atlasfinance.app.util.Automation
+                    .monthKey(System.currentTimeMillis())
+            )
+        }
+    }
+
     /** Fechamento automático do mês anterior (texto, pode ser vazio). */
     val monthCloseText = app.settingsRepository.monthCloseText
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")

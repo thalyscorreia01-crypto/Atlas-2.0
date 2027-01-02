@@ -34,6 +34,9 @@ fun DashboardScreen(
     onNavigateToReports: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToTools: () -> Unit = {},
+    onNavigateToTransactions: () -> Unit = {},
+    onNavigateToCards: () -> Unit = {},
+    onNavigateToPlanning: () -> Unit = {},
     viewModel: DashboardViewModel = viewModel()
 ) {
     val balance by viewModel.balance.collectAsState()
@@ -43,6 +46,10 @@ fun DashboardScreen(
     val budgets by viewModel.budgets.collectAsState()
     val goals by viewModel.goals.collectAsState()
     val monthCloseText by viewModel.monthCloseText.collectAsState()
+    val simpleMode by viewModel.simpleMode.collectAsState()
+    val bills by viewModel.bills.collectAsState()
+    val cards by viewModel.cards.collectAsState()
+    val initialBalance by viewModel.initialBalance.collectAsState()
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     Scaffold(
@@ -76,6 +83,23 @@ fun DashboardScreen(
         },
         containerColor = AtlasBlack
     ) { padding ->
+        if (simpleMode) {
+            SimpleHome(
+                modifier = Modifier.padding(padding),
+                balance = balance,
+                initialBalance = initialBalance,
+                transactions = recentTransactions,
+                bills = bills,
+                cards = cards,
+                budgets = budgets,
+                goals = goals,
+                onQuickLaunch = onNavigateToTransactions,
+                onMarkReceived = { viewModel.markIncomeReceived(it) },
+                onOpenCards = onNavigateToCards,
+                onOpenPlanning = onNavigateToPlanning
+            )
+            return@Scaffold
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -541,6 +565,264 @@ private fun TransactionItem(
                 color = if (isIncome) AtlasGreen else AtlasRed,
                 fontWeight = FontWeight.SemiBold
             )
+        }
+    }
+}
+
+/**
+ * Tela inicial simples: só 3 destaques — quanto pode gastar hoje,
+ * como está o mês (barra) e lançamento rápido — mais saldo estimado,
+ * o que ainda falta entrar e UM aviso por vez (dispensável).
+ */
+@Composable
+private fun SimpleHome(
+    modifier: Modifier = Modifier,
+    balance: Double,
+    initialBalance: Double,
+    transactions: List<com.atlasfinance.app.data.local.entity.TransactionEntity>,
+    bills: List<com.atlasfinance.app.data.local.entity.BillEntity>,
+    cards: List<com.atlasfinance.app.data.local.entity.CreditCardEntity>,
+    budgets: List<com.atlasfinance.app.data.local.entity.CategoryBudgetEntity>,
+    goals: List<com.atlasfinance.app.data.local.entity.GoalEntity>,
+    onQuickLaunch: () -> Unit,
+    onMarkReceived: (com.atlasfinance.app.data.local.entity.BillEntity) -> Unit,
+    onOpenCards: () -> Unit,
+    onOpenPlanning: () -> Unit
+) {
+    val now = System.currentTimeMillis()
+    val monthKey = Automation.monthKey(now)
+    val estimated = initialBalance + balance
+    val pendingIncomes = bills.filter {
+        it.kind == "INCOME" && it.lastLaunchedMonth != monthKey
+    }
+    val isVoucher = { name: String ->
+        name.contains("vale", ignoreCase = true)
+    }
+    val pendingGeneral = pendingIncomes.filter { !isVoucher(it.name) }
+    val pendingVoucher = pendingIncomes.filter { isVoucher(it.name) }
+    val pendingTotal = pendingGeneral.sumOf { it.amount }
+    val daysLeft = maxOf(
+        1,
+        FinanceInsights.daysInMonth(now) - FinanceInsights.dayOfMonth(now) + 1
+    )
+    // Teto de hoje: o que já tem + o que ainda entra, dividido pelos
+    // dias que faltam. Quando a renda cair e for marcada recebida,
+    // ela sai do "a receber" e entra no saldo — sem contar duas vezes.
+    val dailyCap = (estimated + pendingTotal) / daysLeft
+    val monthIncome = FinanceInsights.monthIncome(transactions)
+    val monthExpense = FinanceInsights.monthExpense(transactions)
+    val monthRatio = if (monthIncome > 0) {
+        (monthExpense / monthIncome).toFloat()
+    } else {
+        0f
+    }
+    val monthLabel = when {
+        monthIncome <= 0 -> "Sem receita lançada este mês"
+        monthRatio < 0.7f -> "Mês no azul"
+        monthRatio <= 1f -> "Mês apertado"
+        else -> "Mês no vermelho"
+    }
+    val monthColor = when {
+        monthRatio < 0.7f -> AtlasGreen
+        monthRatio <= 1f -> AtlasOrange
+        else -> AtlasRed
+    }
+
+    // Um aviso por vez, dispensável.
+    val insights = buildList {
+        cards.forEach { card ->
+            com.atlasfinance.app.util.CardInsights.alerts(card).firstOrNull()
+                ?.let { add(it) }
+        }
+        val monthExpenses = FinanceInsights.monthTransactions(transactions)
+            .filter { it.type == "EXPENSE" }
+            .groupBy { it.category }
+            .mapValues { (_, txs) -> txs.sumOf { it.amount } }
+        budgets.firstOrNull {
+            it.monthlyLimit > 0 &&
+                (monthExpenses[it.category] ?: 0.0) >= it.monthlyLimit * 0.9
+        }?.let {
+            add(
+                "Orçamento de ${it.category} quase no fim: " +
+                    "${Money.formatBrl(monthExpenses[it.category] ?: 0.0)} " +
+                    "de ${Money.formatBrl(it.monthlyLimit)}."
+            )
+        }
+        goals.firstOrNull {
+            !it.isCompleted && it.targetAmount > 0 &&
+                it.currentAmount >= it.targetAmount * 0.8
+        }?.let {
+            add("Você está perto da meta \"${it.title}\"!")
+        }
+    }
+    var dismissed by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val insight = insights.firstOrNull { it !in dismissed }
+
+    Column(
+        modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = AtlasCard)
+        ) {
+            Column(
+                Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    "Você pode gastar hoje",
+                    color = AtlasTextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    Money.formatBrl(maxOf(0.0, dailyCap)),
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
+                    color = if (dailyCap >= 0) AtlasGreen else AtlasRed,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Saldo estimado agora: ${Money.formatBrl(estimated)}",
+                    color = AtlasTextPrimary
+                )
+                if (pendingGeneral.isNotEmpty()) {
+                    Text(
+                        "Ainda falta entrar: " +
+                            pendingGeneral.joinToString(", ") {
+                                "${it.name} ${Money.formatBrl(it.amount)} " +
+                                    "(previsto dia ${it.dueDay})"
+                            },
+                        color = AtlasCyan,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (pendingVoucher.isNotEmpty()) {
+                    Text(
+                        "Vale a receber (separado): " +
+                            pendingVoucher.joinToString(", ") {
+                                "${it.name} ${Money.formatBrl(it.amount)} " +
+                                    "dia ${it.dueDay}"
+                            },
+                        color = AtlasTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
+        if (pendingIncomes.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "Já caiu alguma renda?",
+                        color = AtlasTextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    pendingIncomes.forEach { bill ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${bill.name} · ${Money.formatBrl(bill.amount)}" +
+                                    " · dia ${bill.dueDay}",
+                                color = AtlasTextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { onMarkReceived(bill) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AtlasGreen,
+                                    contentColor = AtlasBlack
+                                )
+                            ) { Text("Recebi") }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = AtlasCard)
+        ) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    monthLabel,
+                    color = monthColor,
+                    fontWeight = FontWeight.Bold
+                )
+                LinearProgressIndicator(
+                    progress = { monthRatio.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(10.dp),
+                    color = monthColor,
+                    trackColor = AtlasBlack
+                )
+                Text(
+                    "Entrou ${Money.formatBrl(monthIncome)} · " +
+                        "saiu ${Money.formatBrl(monthExpense)} este mês",
+                    color = AtlasTextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        if (insight != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Row(
+                    Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        insight,
+                        color = AtlasTextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { dismissed = dismissed + insight }) {
+                        Text("Ok", color = AtlasGreen)
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = onQuickLaunch,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AtlasGreen, contentColor = AtlasBlack
+            ),
+            modifier = Modifier.fillMaxWidth().height(56.dp)
+        ) {
+            Text(
+                "+ Lançar gasto ou receita",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(
+                onClick = onOpenCards,
+                modifier = Modifier.weight(1f)
+            ) { Text("Cartões") }
+            OutlinedButton(
+                onClick = onOpenPlanning,
+                modifier = Modifier.weight(1f)
+            ) { Text("Metas") }
         }
     }
 }

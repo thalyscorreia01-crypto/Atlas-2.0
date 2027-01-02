@@ -21,6 +21,16 @@ data class InterviewAnswers(
     val salaryDay: Int = 5,
     val extraIncome: Double = 0.0, // bicos, benefícios, outras entradas
     val extraIncomeLabel: String = "Outras entradas",
+    val extraIncomeDay: Int = 5,
+    /** Vale/auxílio alimentação: dinheiro carimbado para comida. */
+    val foodVoucher: Double = 0.0,
+    val foodVoucherDay: Int = 1,
+    val transportVoucher: Double = 0.0,
+    val transportVoucherDay: Int = 1,
+    /** Quanto a pessoa tem hoje (conta + dinheiro vivo), estimado. */
+    val initialBalance: Double = 0.0,
+    /** Fontes que já caíram neste mês (nomes: Salário, Vale alimentação...). */
+    val receivedThisMonth: List<String> = emptyList(),
     // Essencial
     val housing: Double = 0.0, // aluguel/moradia
     val householdBills: Double = 0.0, // luz, água, internet, celular
@@ -57,6 +67,12 @@ data class InterviewAnswers(
     val goalMonths: Int = 6,
     val goalSaved: Double = 0.0, // já guardou quanto para a meta
     val emergencySaved: Double = 0.0, // reserva guardada hoje
+    // Contexto da conversa (perguntas condicionais)
+    val livesAlone: Boolean = false,
+    val works: Boolean = true,
+    val incomeSource: String = "", // salário, bicos, benefício, família
+    val transportMode: String = "",
+    val cooksAtHome: Boolean = true,
     // Como se sente / foco
     val feeling: String = "", // "apertado" | "ok" | "sobrando"
     val improveFocus: String = "" // texto livre ou opção escolhida
@@ -112,7 +128,8 @@ object InterviewLogic {
         max(0.0, a.deliveryTimesPerWeek) * max(0.0, a.deliveryTicket) * WEEKS_PER_MONTH
 
     fun portrait(a: InterviewAnswers): FinancialPortrait {
-        val income = max(0.0, a.salary) + max(0.0, a.extraIncome)
+        val income = max(0.0, a.salary) + max(0.0, a.extraIncome) +
+            max(0.0, a.foodVoucher) + max(0.0, a.transportVoucher)
         val essential = max(0.0, a.housing) + max(0.0, a.householdBills) +
             max(0.0, a.transport) + max(0.0, a.groceries)
         val foodOut = deliveryMonthly(a) + max(0.0, a.snacksMonthly)
@@ -332,7 +349,19 @@ object InterviewLogic {
             incomes += SpreadsheetRow(
                 name = a.extraIncomeLabel.ifBlank { "Outras entradas" },
                 amount = a.extraIncome,
-                day = a.salaryDay.coerceIn(1, 31), category = "Freelance"
+                day = a.extraIncomeDay.coerceIn(1, 31), category = "Freelance"
+            )
+        }
+        if (a.foodVoucher > 0) {
+            incomes += SpreadsheetRow(
+                name = "Vale alimentação", amount = a.foodVoucher,
+                day = a.foodVoucherDay.coerceIn(1, 31), category = "Alimentação"
+            )
+        }
+        if (a.transportVoucher > 0) {
+            incomes += SpreadsheetRow(
+                name = "Vale transporte", amount = a.transportVoucher,
+                day = a.transportVoucherDay.coerceIn(1, 31), category = "Transporte"
             )
         }
 
