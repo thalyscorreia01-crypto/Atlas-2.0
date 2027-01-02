@@ -2,7 +2,7 @@
 
 Assistente financeiro pessoal inteligente, analítico e estratégico para Android.
 
-**Versão:** 1.2.0  
+**Versão:** 1.3.0  
 **Linguagem:** Kotlin  
 **UI:** Jetpack Compose + Material 3 (tema dark vibrante: azul-noite, verde neon, ciano e violeta)  
 **Arquitetura:** MVVM + Room + DataStore + Retrofit  
@@ -10,6 +10,43 @@ Assistente financeiro pessoal inteligente, analítico e estratégico para Androi
 ---
 
 ## Funcionalidades implementadas
+
+### 0. Entrevista inicial inteligente + coach (novo na 1.3.0)
+- **Entrevista inicial**: antes da página principal, uma conversa
+  passo a passo (quem já usa não é forçado; fica em Configurações →
+  Meu perfil financeiro). Pergunta renda e dia de recebimento, gastos
+  essenciais, alimentação fora (delivery/lanches), hábitos do dia a
+  dia (cigarro, bebida, apostas, assinaturas, compras por impulso —
+  sem julgamento, com opção de acompanhar/reduzir), cartão e dívidas,
+  meta (o quê, quanto custa, prazo, quanto já guardou), reserva de
+  emergência e como a pessoa se sente com o dinheiro.
+- **Retrato + plano de ação**: fecha com entra/sai/sobra em valores e
+  percentuais, teto diário estimado e plano concreto (guardar X por
+  semana atinge a meta em Y meses; reduzir delivery libera Z/mês;
+  dívida acaba em N meses; reserva ideal de 3 meses do essencial).
+  Com IA configurada, o texto de boas-vindas é personalizado a partir
+  do retrato; sem chave, texto local por regras. Nenhum número é
+  inventado: tudo vem das respostas, que ficam só no aparelho.
+- Ao concluir, a entrevista **alimenta o app inteiro sem duplicar**:
+  planilha montada, contas recorrentes automáticas, orçamentos por
+  categoria (com teto menor no que a pessoa quer reduzir, se ela
+  aceitar), meta criada com o valor já guardado e reserva de
+  emergência como meta própria.
+- **Detector de vazamento** (Ferramentas): os 3 gastos pequenos e
+  frequentes que mais somam no mês, com economia ao cortar metade.
+- **Plano para sair das dívidas**: ordem de pagamento avalanche
+  (maior juros primeiro), data prevista para ficar livre e juros
+  economizados vs. pagar a menor primeiro.
+- **Check-in do mês**: como foi o mês anterior (entrou/saiu/sobrou,
+  maior gasto) com atalho para refazer a entrevista ou ajustar a
+  planilha quando algo mudou.
+- Extras em Ferramentas: **"sobrou dinheiro"** (divisão sugerida de
+  receita extra entre meta/dívida/livre + efeito de renda extra na
+  meta), **projeção de estouro de orçamento** (dia em que acaba no
+  ritmo atual), **dias no azul** (sequência dentro do teto diário com
+  recorde) e **carta do eu do futuro** (projeção de 1 ano só com
+  números reais do app).
+
 
 ### 0. Minha planilha + automação (novo na 1.2.0)
 - **Planilha inicial**: antes da parte principal, uma tela-planilha para

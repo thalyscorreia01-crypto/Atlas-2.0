@@ -54,6 +54,8 @@ class SettingsRepository(private val context: Context) {
         private val LAST_ACCOUNT_OR_CARD = stringPreferencesKey("last_account_or_card")
         private val SPREADSHEET_DONE = booleanPreferencesKey("spreadsheet_done")
         private val SPREADSHEET_JSON = stringPreferencesKey("spreadsheet_json")
+        private val INTERVIEW_DONE = booleanPreferencesKey("interview_done")
+        private val INTERVIEW_JSON = stringPreferencesKey("interview_json")
 
         /** Preset padrão: Groq (gratuito, compatível com API da OpenAI). */
         const val DEFAULT_BASE_URL = "https://api.groq.com/openai/v1/"
@@ -187,6 +189,28 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSpreadsheetJson(json: String) {
         context.dataStore.edit { it[SPREADSHEET_JSON] = json }
+    }
+
+    // --- Entrevista inicial inteligente ("Meu perfil financeiro") ---
+
+    /** Já concluiu ou pulou a entrevista inicial. */
+    val interviewDone: Flow<Boolean> =
+        context.dataStore.data.map { it[INTERVIEW_DONE] ?: false }
+
+    suspend fun setInterviewDone(done: Boolean) {
+        context.dataStore.edit { it[INTERVIEW_DONE] = done }
+    }
+
+    /**
+     * Respostas da entrevista em JSON. Ficam só neste aparelho;
+     * nada é enviado a servidor (a IA só recebe o contexto mínimo
+     * do chat, quando a pessoa usa a IA).
+     */
+    val interviewJson: Flow<String> =
+        context.dataStore.data.map { it[INTERVIEW_JSON] ?: "" }
+
+    suspend fun setInterviewJson(json: String) {
+        context.dataStore.edit { it[INTERVIEW_JSON] = json }
     }
 
     suspend fun setNotificationMonitoring(enabled: Boolean) {

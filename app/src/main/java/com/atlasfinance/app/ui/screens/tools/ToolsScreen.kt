@@ -47,7 +47,11 @@ private data class DueItem(val day: Int, val label: String, val amount: Double?)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ToolsScreen(viewModel: ToolsViewModel = viewModel()) {
+fun ToolsScreen(
+    onOpenInterview: () -> Unit = {},
+    onOpenSpreadsheet: () -> Unit = {},
+    viewModel: ToolsViewModel = viewModel()
+) {
     val transactions by viewModel.transactions.collectAsState()
     val balance by viewModel.balance.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
@@ -55,6 +59,7 @@ fun ToolsScreen(viewModel: ToolsViewModel = viewModel()) {
     val bills by viewModel.bills.collectAsState()
     val cards by viewModel.cards.collectAsState()
     val debts by viewModel.debts.collectAsState()
+    val goals by viewModel.goals.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val weeklyReport by viewModel.weeklyReport.collectAsState()
     val weeklyReportAt by viewModel.weeklyReportAt.collectAsState()
@@ -176,6 +181,32 @@ fun ToolsScreen(viewModel: ToolsViewModel = viewModel()) {
         ) {
             item {
                 DailyAndForecastCard(transactions, balance)
+            }
+            item {
+                MonthCheckInCard(
+                    transactions = transactions,
+                    onOpenInterview = onOpenInterview,
+                    onOpenSpreadsheet = onOpenSpreadsheet
+                )
+            }
+            item { LeakDetectorCard(transactions) }
+            item { DebtPlanCard(debts) }
+            item {
+                BudgetProjectionCard(budgets = budgets, transactions = transactions)
+            }
+            item {
+                ExtraIncomeCard(
+                    goals = goals,
+                    debts = debts,
+                    monthlyLeftover = FinanceInsights.monthIncome(transactions) -
+                        FinanceInsights.monthExpense(transactions)
+                )
+            }
+            item { BlueStreakCard(transactions = transactions, balance = balance) }
+            item {
+                FutureLetterCard(
+                    transactions = transactions, goals = goals, debts = debts
+                )
             }
             item {
                 WeeklyReportCard(

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,6 +37,7 @@ import com.atlasfinance.app.ui.theme.*
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenSpreadsheet: () -> Unit = {},
+    onOpenInterview: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel()
 ) {
     val apiKey by viewModel.apiKey.collectAsState()
@@ -264,6 +266,32 @@ fun SettingsScreen(
                     ) {
                         Text("Abrir permissão de notificações do sistema")
                     }
+                }
+            }
+
+            // Entrevista inicial / perfil financeiro
+            SectionHeader(Icons.Default.Psychology, "Meu perfil financeiro")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "A entrevista inicial: renda, gastos do dia a dia, " +
+                            "hábitos, dívidas e meta. Refazer atualiza seu " +
+                            "retrato, o plano, os orçamentos e a meta — " +
+                            "sem duplicar nada. As respostas ficam só " +
+                            "neste aparelho.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    Button(
+                        onClick = onOpenInterview,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AtlasGreen, contentColor = AtlasBlack
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Refazer entrevista") }
                 }
             }
 

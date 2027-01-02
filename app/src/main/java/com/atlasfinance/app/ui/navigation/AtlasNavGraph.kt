@@ -29,6 +29,7 @@ import com.atlasfinance.app.ui.screens.planning.PlanningScreen
 import com.atlasfinance.app.ui.screens.reports.ReportsScreen
 import com.atlasfinance.app.AtlasApplication
 import com.atlasfinance.app.ui.screens.settings.SettingsScreen
+import com.atlasfinance.app.ui.screens.interview.InterviewScreen
 import com.atlasfinance.app.ui.screens.spreadsheet.SpreadsheetScreen
 import kotlinx.coroutines.flow.combine
 import com.atlasfinance.app.ui.screens.tools.ToolsScreen
@@ -47,6 +48,7 @@ sealed class Screen(val route: String, val title: String, val selectedIcon: Imag
     data object Settings : Screen("settings", "Configurações", Icons.Filled.Settings, Icons.Outlined.Settings)
     data object Tools : Screen("tools", "Ferramentas", Icons.Filled.Build, Icons.Outlined.Build)
     data object Spreadsheet : Screen("planilha", "Minha planilha", Icons.Filled.TableChart, Icons.Outlined.TableChart)
+    data object Interview : Screen("entrevista", "Meu perfil financeiro", Icons.Filled.Psychology, Icons.Outlined.Psychology)
 }
 
 val bottomNavItems = listOf(
@@ -62,20 +64,22 @@ val bottomNavItems = listOf(
 fun AtlasNavGraph() {
     val context = LocalContext.current
     val app = remember { context.applicationContext as AtlasApplication }
-    // Planilha inicial: aparece na primeira abertura de quem ainda não
-    // tem dados. Quem já usa o Atlas não é forçado a refazer — a
-    // planilha fica editável em Configurações → Minha planilha.
+    // Entrevista inicial inteligente: aparece antes da página
+    // principal na primeira abertura de quem ainda não tem dados.
+    // Quem já usa o Atlas não é forçado — fica em Configurações →
+    // Meu perfil financeiro (e a planilha continua editável também).
     val startFlow = remember {
         combine(
+            app.settingsRepository.interviewDone,
             app.settingsRepository.spreadsheetDone,
             app.financeRepository.getAllTransactions(),
             app.financeRepository.getAllBills()
-        ) { done, transactions, bills ->
+        ) { interviewDone, spreadsheetDone, transactions, bills ->
             when {
-                done -> Screen.Dashboard.route
+                interviewDone || spreadsheetDone -> Screen.Dashboard.route
                 transactions.isNotEmpty() || bills.isNotEmpty() ->
                     Screen.Dashboard.route
-                else -> Screen.Spreadsheet.route
+                else -> Screen.Interview.route
             }
         }
     }
@@ -94,7 +98,8 @@ fun AtlasNavGraph() {
     Scaffold(
         containerColor = AtlasBlack,
         bottomBar = {
-            if (currentDestination?.route != Screen.Spreadsheet.route) NavigationBar(
+            if (currentDestination?.route != Screen.Spreadsheet.route &&
+                currentDestination?.route != Screen.Interview.route) NavigationBar(
                 containerColor = AtlasBlack,
                 contentColor = AtlasGreen
             ) {
@@ -146,12 +151,34 @@ fun AtlasNavGraph() {
             composable(Screen.Transactions.route) { TransactionsScreen() }
             composable(Screen.Cards.route) { CardsScreen() }
             composable(Screen.Planning.route) { PlanningScreen() }
-            composable(Screen.Tools.route) { ToolsScreen() }
+            composable(Screen.Tools.route) {
+                ToolsScreen(
+                    onOpenInterview = { navController.navigate(Screen.Interview.route) },
+                    onOpenSpreadsheet = { navController.navigate(Screen.Spreadsheet.route) }
+                )
+            }
             composable(Screen.Reports.route) { ReportsScreen(onBack = { navController.popBackStack() }) }
             composable(Screen.Settings.route) {
                 SettingsScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenSpreadsheet = { navController.navigate(Screen.Spreadsheet.route) }
+                    onOpenSpreadsheet = { navController.navigate(Screen.Spreadsheet.route) },
+                    onOpenInterview = { navController.navigate(Screen.Interview.route) }
+                )
+            }
+            composable(Screen.Interview.route) {
+                val isFirstRun = startDestination == Screen.Interview.route &&
+                    navController.previousBackStackEntry == null
+                InterviewScreen(
+                    isFirstRun = isFirstRun,
+                    onDone = {
+                        navController.navigate(Screen.Dashboard.route) {
+                            popUpTo(Screen.Interview.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onBack = if (isFirstRun) null else {
+                        { navController.popBackStack() }
+                    }
                 )
             }
             composable(Screen.Spreadsheet.route) {

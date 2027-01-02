@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import com.atlasfinance.app.util.FinanceInsights
+import com.atlasfinance.app.util.InterviewAnswers
+import com.atlasfinance.app.util.InterviewLogic
 import com.atlasfinance.app.util.SpreadsheetData
 
 class FinanceRepository(
@@ -342,6 +344,76 @@ class FinanceRepository(
                         )
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Aplica o resultado da entrevista inicial no app inteiro, sem
+     * duplicar em repetições:
+     * - respostas viram planilha (recorrentes automáticos, orçamentos,
+     *   cartão e dívida) pelo mesmo sync da planilha;
+     * - orçamentos sugeridos (com teto de delivery/hábitos quando a
+     *   pessoa aceitou reduzir) substituem os da planilha nas mesmas
+     *   categorias;
+     * - meta é criada/atualizada pelo nome, com o valor já guardado
+     *   e o prazo escolhido; reserva vira meta própria se houver
+     *   valor guardado e ainda faltar para 3 meses do essencial.
+     * Nada fora da entrevista é apagado.
+     */
+    suspend fun syncInterview(
+        answers: InterviewAnswers,
+        applyBudgets: Boolean,
+        applyGoal: Boolean
+    ) {
+        syncSpreadsheet(InterviewLogic.toSpreadsheet(answers))
+        database.withTransaction {
+            if (applyBudgets) {
+                InterviewLogic.suggestedBudgets(answers).forEach { (category, limit) ->
+                    categoryBudgetDao.insert(
+                        CategoryBudgetEntity(category = category, monthlyLimit = limit)
+                    )
+                }
+            }
+            if (applyGoal && answers.hasGoal && answers.goalTarget > 0) {
+                val title = answers.goalName.ifBlank { "Minha meta" }
+                val existing = goalDao.getAll().first().firstOrNull {
+                    FinanceInsights.normalizeText(it.title) ==
+                        FinanceInsights.normalizeText(title)
+                }
+                val goal = (existing ?: GoalEntity(
+                    title = title, targetAmount = answers.goalTarget
+                )).copy(
+                    title = title,
+                    targetAmount = answers.goalTarget,
+                    currentAmount = answers.goalSaved.coerceIn(0.0, answers.goalTarget),
+                    deadline = InterviewLogic.goalDeadlineMillis(
+                        answers, System.currentTimeMillis()
+                    ),
+                    isCompleted = answers.goalSaved >= answers.goalTarget,
+                    notes = "Criada na entrevista inicial"
+                )
+                if (existing == null) goalDao.insert(goal) else goalDao.update(goal)
+            }
+            val emergencyTarget = InterviewLogic.emergencyTarget(answers)
+            if (applyGoal && emergencyTarget > 0 &&
+                answers.emergencySaved < emergencyTarget
+            ) {
+                val title = "Reserva de emergência"
+                val existing = goalDao.getAll().first().firstOrNull {
+                    FinanceInsights.normalizeText(it.title) ==
+                        FinanceInsights.normalizeText(title)
+                }
+                val goal = (existing ?: GoalEntity(
+                    title = title, targetAmount = emergencyTarget
+                )).copy(
+                    targetAmount = emergencyTarget,
+                    currentAmount = answers.emergencySaved
+                        .coerceIn(0.0, emergencyTarget),
+                    isCompleted = false,
+                    notes = "3 meses do essencial (entrevista inicial)"
+                )
+                if (existing == null) goalDao.insert(goal) else goalDao.update(goal)
             }
         }
     }
