@@ -50,7 +50,8 @@ object SpokenText {
             else numberToWords(thousands) + " mil"
             return head + when {
                 rest == 0L -> ""
-                rest < 100 -> " e " + numberToWords(rest)
+                rest < 100 || rest % 100 == 0L ->
+                    " e " + numberToWords(rest)
                 else -> " " + numberToWords(rest)
             }
         }
