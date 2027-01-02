@@ -125,7 +125,8 @@ object MoneyCoach {
         while (balances.values.any { it > 0.005 } && month < 600) {
             month++
             // Juros do mês sobre o saldo.
-            for ((id, balance) in balances) {
+            for (id in balances.keys.toList()) {
+                val balance = balances[id] ?: 0.0
                 if (balance > 0) {
                     val interest = balance * (rates[id] ?: 0.0)
                     balances[id] = balance + interest

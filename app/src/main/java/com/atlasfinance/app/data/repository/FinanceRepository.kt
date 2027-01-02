@@ -73,12 +73,19 @@ class FinanceRepository(
         } else {
             null
         } ?: return
+        val newInvoice = (card.currentInvoice + sign * tx.amount)
+            .coerceAtLeast(0.0)
         creditCardDao.update(
             card.copy(
-                currentInvoice = (card.currentInvoice + sign * tx.amount)
-                    .coerceAtLeast(0.0),
-                // Sem clamp: limite disponível negativo mostra o estouro.
-                availableLimit = card.availableLimit - sign * tx.amount
+                currentInvoice = newInvoice,
+                // Limite livre real: limite - fatura - parcelas futuras.
+                // Sem clamp: negativo mostra o estouro.
+                availableLimit = if (card.limitAmount > 0) {
+                    card.limitAmount - newInvoice -
+                        card.futureInstallmentsTotal
+                } else {
+                    card.availableLimit - sign * tx.amount
+                }
             )
         )
     }
@@ -141,10 +148,75 @@ class FinanceRepository(
             "Valor de cartão inválido"
         }
         require(card.closingDay in 1..31 && card.dueDay in 1..31) { "Dia inválido" }
-        return creditCardDao.insert(card)
+        return creditCardDao.insert(
+            card.copy(
+                availableLimit = if (card.limitAmount > 0) {
+                    card.limitAmount - card.currentInvoice -
+                        card.futureInstallmentsTotal
+                } else {
+                    card.availableLimit
+                }
+            )
+        )
     }
-    suspend fun updateCard(card: CreditCardEntity) = creditCardDao.update(card)
+    suspend fun updateCard(card: CreditCardEntity) {
+        // Mantém o limite livre coerente com a situação informada.
+        creditCardDao.update(
+            card.copy(
+                availableLimit = if (card.limitAmount > 0) {
+                    card.limitAmount - card.currentInvoice -
+                        card.futureInstallmentsTotal
+                } else {
+                    card.availableLimit
+                }
+            )
+        )
+    }
     suspend fun deleteCard(card: CreditCardEntity) = creditCardDao.delete(card)
+
+    /**
+     * Registra pagamento da fatura: reduz a fatura atual e libera
+     * limite na mesma hora. Não cria despesa nova (as compras já
+     * foram lançadas quando aconteceram — pagar não é gastar de novo).
+     * Parcelas futuras viram fatura dos próximos meses: ao pagar,
+     * uma parcela média sai do comprometido futuro.
+     */
+    suspend fun payCardInvoice(card: CreditCardEntity, amount: Double) {
+        require(amount.isFinite() && amount > 0) { "Valor inválido" }
+        database.withTransaction {
+            val current = creditCardDao.getAll().first()
+                .firstOrNull { it.id == card.id } ?: return@withTransaction
+            val newInvoice = (current.currentInvoice - amount).coerceAtLeast(0.0)
+            val installment = if (current.futureInstallmentsCount > 0) {
+                current.futureInstallmentsTotal / current.futureInstallmentsCount
+            } else {
+                0.0
+            }
+            val paidFull = amount >= current.currentInvoice
+            val newFutureTotal = if (paidFull) {
+                (current.futureInstallmentsTotal - installment).coerceAtLeast(0.0)
+            } else {
+                current.futureInstallmentsTotal
+            }
+            val newFutureCount = if (paidFull && current.futureInstallmentsCount > 0) {
+                current.futureInstallmentsCount - 1
+            } else {
+                current.futureInstallmentsCount
+            }
+            creditCardDao.update(
+                current.copy(
+                    currentInvoice = newInvoice,
+                    futureInstallmentsTotal = newFutureTotal,
+                    futureInstallmentsCount = newFutureCount,
+                    availableLimit = if (current.limitAmount > 0) {
+                        current.limitAmount - newInvoice - newFutureTotal
+                    } else {
+                        current.availableLimit + amount
+                    }
+                )
+            )
+        }
+    }
 
     // Goals
     fun getAllGoals(): Flow<List<GoalEntity>> = goalDao.getAll()
@@ -314,7 +386,13 @@ class FinanceRepository(
                     creditCardDao.update(
                         match.copy(
                             currentInvoice = row.amount,
-                            dueDay = row.day.coerceIn(1, 31)
+                            dueDay = row.day.coerceIn(1, 31),
+                            availableLimit = if (match.limitAmount > 0) {
+                                match.limitAmount - row.amount -
+                                    match.futureInstallmentsTotal
+                            } else {
+                                match.availableLimit
+                            }
                         )
                     )
                 }
@@ -367,6 +445,51 @@ class FinanceRepository(
         applyGoal: Boolean
     ) {
         syncSpreadsheet(InterviewLogic.toSpreadsheet(answers))
+        // Situação real do cartão informada na entrevista (limite,
+        // já gasto, parcelas futuras, fechamento) por cima do sync
+        // genérico da planilha.
+        if (answers.hasCard) {
+            database.withTransaction {
+                val existing = creditCardDao.getAll().first().firstOrNull {
+                    FinanceInsights.normalizeText(it.name) ==
+                        FinanceInsights.normalizeText("Cartão de crédito")
+                } ?: creditCardDao.getAll().first().singleOrNull()
+                val card = (existing ?: CreditCardEntity(
+                    name = "Cartão de crédito",
+                    lastFourDigits = "",
+                    limitAmount = answers.cardLimit,
+                    availableLimit = 0.0,
+                    closingDay = answers.cardClosingDay.coerceIn(1, 31),
+                    dueDay = answers.cardDueDay.coerceIn(1, 31)
+                )).copy(
+                    limitAmount = if (answers.cardLimit > 0) {
+                        answers.cardLimit
+                    } else {
+                        existing?.limitAmount ?: 0.0
+                    },
+                    currentInvoice = answers.cardInvoice.coerceAtLeast(0.0),
+                    futureInstallmentsTotal =
+                        answers.cardFutureInstallmentsTotal.coerceAtLeast(0.0),
+                    futureInstallmentsCount =
+                        answers.cardFutureInstallmentsCount.coerceAtLeast(0),
+                    closingDay = answers.cardClosingDay.coerceIn(1, 31),
+                    dueDay = answers.cardDueDay.coerceIn(1, 31)
+                )
+                val withAvailable = card.copy(
+                    availableLimit = if (card.limitAmount > 0) {
+                        card.limitAmount - card.currentInvoice -
+                            card.futureInstallmentsTotal
+                    } else {
+                        card.availableLimit
+                    }
+                )
+                if (existing == null) {
+                    creditCardDao.insert(withAvailable)
+                } else {
+                    creditCardDao.update(withAvailable)
+                }
+            }
+        }
         database.withTransaction {
             if (applyBudgets) {
                 InterviewLogic.suggestedBudgets(answers).forEach { (category, limit) ->

@@ -44,6 +44,10 @@ data class InterviewAnswers(
     val cardInvoice: Double = 0.0,
     val cardLimit: Double = 0.0,
     val cardDueDay: Int = 10,
+    val cardClosingDay: Int = 3,
+    /** Parcelas futuras já comprometidas no cartão (total e nº). */
+    val cardFutureInstallmentsTotal: Double = 0.0,
+    val cardFutureInstallmentsCount: Int = 0,
     val debtTotal: Double = 0.0,
     val debtMonthlyPayment: Double = 0.0,
     // Meta e reserva
@@ -250,10 +254,24 @@ object InterviewLogic {
                 "$months meses (sem contar juros). Quitar dívida cara " +
                 "vem antes de guardar para meta."
         }
-        if (a.hasCard && a.cardInvoice > 0) {
-            items += "Sua fatura atual é ${money(a.cardInvoice)} e vence " +
-                "dia ${a.cardDueDay.coerceIn(1, 31)}: o lembrete de " +
-                "vencimento fica ligado para não pagar juros à toa."
+        if (a.hasCard && (a.cardInvoice > 0 || a.cardLimit > 0)) {
+            val committed = a.cardInvoice + a.cardFutureInstallmentsTotal
+            val free = a.cardLimit - committed
+            items += "Seu cartão: fatura atual de ${money(a.cardInvoice)}" +
+                if (a.cardFutureInstallmentsTotal > 0) {
+                    " + ${money(a.cardFutureInstallmentsTotal)} em parcelas " +
+                        "futuras já comprometidas"
+                } else {
+                    ""
+                } +
+                if (a.cardLimit > 0) {
+                    ". Do limite de ${money(a.cardLimit)}, sobram " +
+                        "${money(maxOf(0.0, free))} livres de verdade. "
+                } else {
+                    ". "
+                } +
+                "A fatura vence dia ${a.cardDueDay.coerceIn(1, 31)} e o " +
+                "lembrete fica ligado para não pagar juros à toa."
         }
 
         // Reserva

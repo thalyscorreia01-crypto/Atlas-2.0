@@ -313,11 +313,26 @@ $financialContext
             if (cards.isNotEmpty()) {
                 sb.appendLine("Cartões de crédito:")
                 cards.forEach {
+                    val committed = it.currentInvoice + it.futureInstallmentsTotal
+                    val free = if (it.limitAmount > 0) {
+                        it.limitAmount - committed
+                    } else {
+                        it.availableLimit
+                    }
                     sb.appendLine(
-                        "- fatura ${Money.formatBrl(it.currentInvoice)} | " +
-                            "limite disponível ${Money.formatBrl(it.availableLimit)} de " +
+                        "- fatura atual ${Money.formatBrl(it.currentInvoice)} | " +
+                            "parcelas futuras comprometidas " +
+                            "${Money.formatBrl(it.futureInstallmentsTotal)}" +
+                            if (it.futureInstallmentsCount > 0) {
+                                " em ${it.futureInstallmentsCount}x"
+                            } else {
+                                ""
+                            } +
+                            " | limite realmente livre ${Money.formatBrl(free)} de " +
                             "${Money.formatBrl(it.limitAmount)} | " +
-                            "fecha dia ${it.closingDay}, vence dia ${it.dueDay}"
+                            "fecha dia ${it.closingDay}, vence dia ${it.dueDay}. " +
+                            "Ao avaliar compra no crédito, considere só o " +
+                            "limite realmente livre."
                     )
                 }
                 sb.appendLine()

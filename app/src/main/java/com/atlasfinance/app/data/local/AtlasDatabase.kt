@@ -21,7 +21,7 @@ import com.atlasfinance.app.data.local.entity.*
         ChallengeEntity::class,
         BillEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AtlasDatabase : RoomDatabase() {
@@ -92,6 +92,23 @@ abstract class AtlasDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v4 (1.3.0, cartões inteligentes): parcelas futuras já
+         * comprometidas no cartão. Só adiciona colunas com default.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `credit_cards` ADD COLUMN " +
+                        "`futureInstallmentsTotal` REAL NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `credit_cards` ADD COLUMN " +
+                        "`futureInstallmentsCount` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AtlasDatabase? = null
 
@@ -102,7 +119,7 @@ abstract class AtlasDatabase : RoomDatabase() {
                     AtlasDatabase::class.java,
                     "atlas_finance.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)

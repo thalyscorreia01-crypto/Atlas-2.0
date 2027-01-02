@@ -40,6 +40,19 @@ Assistente financeiro pessoal inteligente, analítico e estratégico para Androi
 - **Check-in do mês**: como foi o mês anterior (entrou/saiu/sobrou,
   maior gasto) com atalho para refazer a entrevista ou ajustar a
   planilha quando algo mudou.
+- **Cartões inteligentes**: ao cadastrar/editar (tela de cartões,
+  entrevista ou planilha) dá para informar a situação real — limite
+  total, quanto já está gasto (fatura atual), parcelas futuras já
+  comprometidas (total e nº de parcelas), fechamento e vencimento.
+  O app mostra barra de uso do limite, limite realmente livre
+  (limite − fatura − parcelas futuras), próxima fatura estimada,
+  dias até fechar/vencer e alertas (perto do limite, fatura
+  vencendo/fechando). Compras no crédito detectadas ou lançadas
+  abatem do limite livre e somam na fatura; registrar pagamento da
+  fatura libera limite na hora (sem lançar despesa duplicada). O
+  veredito de compra da IA considera só o limite realmente livre.
+  Na entrevista, a pergunta é explícita: "seu cartão já está gasto?
+  quanto da fatura/limite já foi?".
 - Extras em Ferramentas: **"sobrou dinheiro"** (divisão sugerida de
   receita extra entre meta/dívida/livre + efeito de renda extra na
   meta), **projeção de estouro de orçamento** (dia em que acaba no

@@ -392,6 +392,7 @@ private fun HabitsStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DebtsStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
     StepTitle(
@@ -408,14 +409,58 @@ private fun DebtsStep(a: InterviewAnswers, update: (InterviewAnswers) -> Unit) {
         Text("Tenho cartão de crédito", color = AtlasTextPrimary)
     }
     if (a.hasCard) {
+        Text(
+            "Seu cartão já está gasto? Quanto da fatura/limite já foi? " +
+                "Informa a situação real de hoje que eu considero isso " +
+                "em tudo: limite livre, previsão e alertas.",
+            color = AtlasCyan,
+            style = MaterialTheme.typography.bodyMedium
+        )
         MoneyField(
-            "Fatura atual", a.cardInvoice,
+            "Limite total do cartão", a.cardLimit,
+            { update(a.copy(cardLimit = it)) }
+        )
+        MoneyField(
+            "Quanto já está gasto (fatura atual)", a.cardInvoice,
             { update(a.copy(cardInvoice = it)) }
         )
         MoneyField(
-            "Limite do cartão", a.cardLimit,
-            { update(a.copy(cardLimit = it)) }
+            "Parcelas futuras já comprometidas (total)",
+            a.cardFutureInstallmentsTotal,
+            { update(a.copy(cardFutureInstallmentsTotal = it)) }
         )
+        if (a.cardFutureInstallmentsTotal > 0) {
+            Text(
+                "Em quantas parcelas?",
+                color = AtlasTextPrimary, fontWeight = FontWeight.SemiBold
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(2, 3, 6, 10, 12).forEach { count ->
+                    FilterChip(
+                        selected = a.cardFutureInstallmentsCount == count,
+                        onClick = {
+                            update(a.copy(cardFutureInstallmentsCount = count))
+                        },
+                        label = { Text("${count}x") }
+                    )
+                }
+            }
+        }
+        if (a.cardLimit > 0) {
+            val committed = a.cardInvoice + a.cardFutureInstallmentsTotal
+            val free = a.cardLimit - committed
+            Text(
+                "Comprometido: ${Money.formatBrl(committed)} de " +
+                    "${Money.formatBrl(a.cardLimit)} — livre de verdade: " +
+                    Money.formatBrl(maxOf(0.0, free)) +
+                    if (free < 0) " (limite estourado!)" else "",
+                color = if (free < 0) MaterialTheme.colorScheme.error else AtlasGreen,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        DayField("Dia de fechamento da fatura", a.cardClosingDay) {
+            update(a.copy(cardClosingDay = it))
+        }
         DayField("Dia de vencimento da fatura", a.cardDueDay) {
             update(a.copy(cardDueDay = it))
         }
