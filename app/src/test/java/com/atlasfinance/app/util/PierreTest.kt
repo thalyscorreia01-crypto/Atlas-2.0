@@ -175,7 +175,10 @@ class PierreTest {
         )
         val items = FutureOutlook.items(bills, emptyList(), emptyList(), now)
         // Venceu dia 15 e não foi lançada: continua compromisso.
-        assertTrue(items.any { it.date == date(2027, 1, 15) })
+        assertTrue(items.any {
+            FinanceInsights.startOfDay(it.date) ==
+                FinanceInsights.startOfDay(date(2027, 1, 15))
+        })
         assertEquals(
             99.90, FutureOutlook.totalUntil(items, now, 14), 0.001
         )
