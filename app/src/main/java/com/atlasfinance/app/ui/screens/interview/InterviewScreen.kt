@@ -941,6 +941,7 @@ private fun QuestionContent(
     }
 }
 
+@Composable
 private fun PortraitStep(
     answers: InterviewAnswers,
     welcome: String,
@@ -950,7 +951,7 @@ private fun PortraitStep(
     onApplyGoal: (Boolean) -> Unit
 ) {
     val p = InterviewLogic.portrait(answers)
-    StepTitle(
+    Ask(
         "Seu retrato financeiro",
         "Com base no que você me contou. Ao entrar, eu já deixo o " +
             "app montado com isso: planilha, contas recorrentes, " +
