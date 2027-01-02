@@ -457,7 +457,7 @@ fun SettingsScreen(
             }
 
             Text(
-                "ATLAS FINANCE v1.2.0",
+                "ATLAS FINANCE v1.4.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = AtlasTextTertiary,
                 modifier = Modifier.align(Alignment.CenterHorizontally)

@@ -205,7 +205,7 @@ fun AiChatScreen(
 }
 
 @Composable
-private fun WelcomeCard(aiConfigured, onOpenSettings) {
+private fun WelcomeCard(aiConfigured: Boolean, onOpenSettings: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
