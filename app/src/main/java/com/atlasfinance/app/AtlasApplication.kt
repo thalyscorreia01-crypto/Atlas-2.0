@@ -40,7 +40,7 @@ class AtlasApplication : Application() {
         settingsRepository = SettingsRepository(this)
         aiService = AiService()
         // Lembrete de fatura (2 dias antes do vencimento) via WorkManager.
-        com.atlasfinance.app.service.ReminderScheduler.schedule(this)
+        runCatching { com.atlasfinance.app.service.ReminderScheduler.schedule(this) }
         // Migra chave de API antiga (texto puro) para formato criptografado.
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { settingsRepository.migrateApiKeyIfNeeded() }

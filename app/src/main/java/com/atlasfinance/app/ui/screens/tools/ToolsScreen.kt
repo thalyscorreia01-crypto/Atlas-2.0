@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlasfinance.app.ui.theme.*
+import com.atlasfinance.app.util.Automation
 import com.atlasfinance.app.util.FinanceInsights
 import com.atlasfinance.app.util.Money
 import kotlinx.coroutines.launch
@@ -80,32 +81,28 @@ fun ToolsScreen(viewModel: ToolsViewModel = viewModel()) {
             val spoken = result.data
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
-            if (!spoken.isNullOrBlank()) viewModel.addVoiceEntry(spoken)
-        }
-    }
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            voiceLauncher.launch(voiceIntent())
+            if (!spoken.isNullOrBlank()) {
+                viewModel.addVoiceEntry(spoken)
+            } else if (result.resultCode != Activity.RESULT_CANCELED) {
+                scope.launch {
+                    snackbar.showSnackbar("Não ouvi nada. Tente de novo, falando o valor.")
+                }
+            }
         }
     }
     fun startVoice() {
+        // ACTION_RECOGNIZE_SPEECH roda no app do sistema: o Atlas não
+        // precisa (nem pede) permissão de microfone.
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             scope.launch { snackbar.showSnackbar("Reconhecimento de voz não disponível neste aparelho.") }
             return
         }
-        val granted = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            runCatching { voiceLauncher.launch(voiceIntent()) }
-                .onFailure {
-                    scope.launch {
-                        snackbar.showSnackbar("Reconhecimento de voz não disponível neste aparelho.")
-                    }
+        runCatching { voiceLauncher.launch(voiceIntent()) }
+            .onFailure {
+                scope.launch {
+                    snackbar.showSnackbar("Reconhecimento de voz não disponível neste aparelho.")
                 }
-        } else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
     }
 
     // --- Foto de compra ---
@@ -124,9 +121,9 @@ fun ToolsScreen(viewModel: ToolsViewModel = viewModel()) {
             scope.launch {
                 runCatching {
                     val json = viewModel.exportBackupJson()
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
-                    }
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error("Não consegui abrir o arquivo para escrita")
+                    out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                     snackbar.showSnackbar("Backup exportado.")
                 }.onFailure {
                     snackbar.showSnackbar("Falha ao exportar: ${it.message}")
@@ -140,8 +137,19 @@ fun ToolsScreen(viewModel: ToolsViewModel = viewModel()) {
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    pendingImport = context.contentResolver.openInputStream(uri)
-                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    pendingImport = kotlinx.coroutines.withContext(
+                        kotlinx.coroutines.Dispatchers.IO
+                    ) {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Não consegui abrir o arquivo")
+                        input.use { stream ->
+                            val bytes = stream.readBytes()
+                            require(bytes.size <= 20 * 1024 * 1024) {
+                                "Arquivo grande demais para ser um backup do Atlas"
+                            }
+                            String(bytes, Charsets.UTF_8)
+                        }
+                    }
                 }.onFailure {
                     snackbar.showSnackbar("Falha ao ler o arquivo: ${it.message}")
                 }
@@ -202,11 +210,15 @@ fun ToolsScreen(viewModel: ToolsViewModel = viewModel()) {
                     transactions = transactions,
                     categoryNames = categories.filter { it.type == "EXPENSE" }.map { it.name },
                     onSave = { cat, limit -> viewModel.saveBudget(cat, limit) },
-                    onDelete = { viewModel.deleteBudget(it) }
+                    onDelete = { viewModel.deleteBudget(it) },
+                    onSuggest = { viewModel.applySuggestedBudgets() }
                 )
             }
             item {
-                SubscriptionsCard(transactions)
+                SubscriptionsCard(
+                    transactions = transactions,
+                    onMakeAutomatic = { viewModel.subscriptionToAutoBill(it) }
+                )
             }
             item {
                 ChallengesCard(
@@ -222,8 +234,14 @@ fun ToolsScreen(viewModel: ToolsViewModel = viewModel()) {
                     bills = bills,
                     cards = cards,
                     debts = debts,
-                    onAddBill = { name, amount, day -> viewModel.addBill(name, amount, day) },
-                    onDeleteBill = { viewModel.deleteBill(it) }
+                    categoryNames = categories.filter { it.type == "EXPENSE" }.map { it.name },
+                    onAddBill = { name, amount, day, category, auto ->
+                        viewModel.addBill(name, amount, day, category, auto)
+                    },
+                    onDeleteBill = { viewModel.deleteBill(it) },
+                    onToggleAutoLaunch = { bill, enabled ->
+                        viewModel.setBillAutoLaunch(bill, enabled)
+                    }
                 )
             }
             item { CostPerUseCard() }
@@ -392,7 +410,11 @@ private fun DailyAndForecastCard(
         "Teto diário e previsão de fim de mês"
     ) {
         Text(
-            "Você pode gastar até ${Money.formatBrl(daily)} por dia até o fim do mês.",
+            if (daily >= 0) {
+                "Você pode gastar até ${Money.formatBrl(daily)} por dia até o fim do mês."
+            } else {
+                "Saldo negativo: o teto diário só volta quando entrar receita."
+            },
             color = if (daily >= 0) AtlasGreen else AtlasRed,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
@@ -477,13 +499,11 @@ private fun PhotoPurchaseCard(
     onAnalyzeText: () -> Unit
 ) {
     val context = LocalContext.current
-    val bitmap = remember(photoUri) {
-        photoUri?.let { uri ->
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    android.graphics.BitmapFactory.decodeStream(input)
-                }
-            }.getOrNull()
+    val bitmap by produceState<android.graphics.Bitmap?>(null, photoUri) {
+        value = photoUri?.let { uri ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { decodeSampled(context, uri, 512) }.getOrNull()
+            }
         }
     }
     ToolCard(
@@ -566,7 +586,8 @@ private fun BudgetsCard(
     transactions: List<com.atlasfinance.app.data.local.entity.TransactionEntity>,
     categoryNames: List<String>,
     onSave: (String, Double) -> Unit,
-    onDelete: (com.atlasfinance.app.data.local.entity.CategoryBudgetEntity) -> Unit
+    onDelete: (com.atlasfinance.app.data.local.entity.CategoryBudgetEntity) -> Unit,
+    onSuggest: () -> Unit = {}
 ) {
     var category by remember(categoryNames) {
         mutableStateOf(categoryNames.firstOrNull() ?: "Alimentação")
@@ -647,12 +668,28 @@ private fun BudgetsCard(
             ),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Salvar orçamento") }
+        OutlinedButton(
+            onClick = onSuggest,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = AtlasCyan)
+        ) {
+            Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Sugerir limites pelo meu histórico")
+        }
+        Text(
+            "O Atlas calcula a média dos últimos meses por categoria e " +
+                "cria os orçamentos sozinho. Alertas avisam em 80% e ao estourar.",
+            color = AtlasTextTertiary,
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 
 @Composable
 private fun SubscriptionsCard(
-    transactions: List<com.atlasfinance.app.data.local.entity.TransactionEntity>
+    transactions: List<com.atlasfinance.app.data.local.entity.TransactionEntity>,
+    onMakeAutomatic: (FinanceInsights.Subscription) -> Unit = {}
 ) {
     val subscriptions = remember(transactions) {
         FinanceInsights.detectSubscriptions(transactions)
@@ -686,8 +723,20 @@ private fun SubscriptionsCard(
                         color = AtlasCyan,
                         fontWeight = FontWeight.SemiBold
                     )
+                    IconButton(onClick = { onMakeAutomatic(sub) }) {
+                        Icon(
+                            Icons.Default.Bolt,
+                            "Lançar automaticamente todo mês",
+                            tint = AtlasOrange
+                        )
+                    }
                 }
             }
+            Text(
+                "Toque no raio para o Atlas lançar a assinatura sozinho todo mês.",
+                color = AtlasTextTertiary,
+                style = MaterialTheme.typography.bodySmall
+            )
             Text(
                 "Total em assinaturas: ${Money.formatBrl(total)}/mês " +
                     "(${Money.formatBrl(total * 12)}/ano).",
@@ -811,12 +860,19 @@ private fun DueCalendarCard(
     bills: List<com.atlasfinance.app.data.local.entity.BillEntity>,
     cards: List<com.atlasfinance.app.data.local.entity.CreditCardEntity>,
     debts: List<com.atlasfinance.app.data.local.entity.DebtEntity>,
-    onAddBill: (String, Double, Int) -> Unit,
-    onDeleteBill: (com.atlasfinance.app.data.local.entity.BillEntity) -> Unit
+    categoryNames: List<String> = emptyList(),
+    onAddBill: (String, Double, Int, String, Boolean) -> Unit,
+    onDeleteBill: (com.atlasfinance.app.data.local.entity.BillEntity) -> Unit,
+    onToggleAutoLaunch: (com.atlasfinance.app.data.local.entity.BillEntity, Boolean) -> Unit =
+        { _, _ -> }
 ) {
     var name by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var dayText by remember { mutableStateOf("") }
+    var billCategory by remember(categoryNames) {
+        mutableStateOf(categoryNames.firstOrNull() ?: "Outros")
+    }
+    var autoLaunch by remember { mutableStateOf(true) }
 
     val now = System.currentTimeMillis()
     val cal = Calendar.getInstance()
@@ -832,14 +888,26 @@ private fun DueCalendarCard(
     // Domingo = 1 ... Sábado = 7; espaços antes do dia 1.
     val leadingBlanks = firstDayCal.get(Calendar.DAY_OF_WEEK) - 1
 
+    // Dia 29-31 em mês curto conta como último dia do mês.
+    fun effectiveDay(day: Int) = minOf(day.coerceIn(1, 31), daysInMonth)
     val dues = buildList {
-        bills.forEach { add(DueItem(it.dueDay, it.name, it.amount)) }
+        bills.forEach {
+            add(
+                DueItem(
+                    effectiveDay(it.dueDay),
+                    if (it.kind == "INCOME") "Recebe ${it.name}" else it.name,
+                    it.amount
+                )
+            )
+        }
         cards.forEach {
-            add(DueItem(it.dueDay, "Fatura ${it.name}", it.currentInvoice))
-            add(DueItem(it.closingDay, "Fecha ${it.name}", null))
+            add(DueItem(effectiveDay(it.dueDay), "Fatura ${it.name}", it.currentInvoice))
+            add(DueItem(effectiveDay(it.closingDay), "Fecha ${it.name}", null))
         }
         debts.forEach { debt ->
-            debt.dueDay?.let { add(DueItem(it, "Dívida ${debt.name}", debt.remainingAmount)) }
+            debt.dueDay?.let {
+                add(DueItem(effectiveDay(it), "Dívida ${debt.name}", debt.remainingAmount))
+            }
         }
     }.sortedBy { it.day }
     val dueDays = dues.map { it.day }.toSet()
@@ -928,11 +996,29 @@ private fun DueCalendarCard(
         }
         bills.forEach { bill ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Conta: ${bill.name} • dia ${bill.dueDay} • ${Money.formatBrl(bill.amount)}",
-                    color = AtlasTextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Conta: ${bill.name} • dia ${bill.dueDay} • ${Money.formatBrl(bill.amount)}",
+                        color = AtlasTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        if (bill.autoLaunch) {
+                            "⚡ Lança automaticamente em ${bill.category}"
+                        } else {
+                            "Lançamento manual"
+                        },
+                        color = if (bill.autoLaunch) AtlasOrange else AtlasTextTertiary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = bill.autoLaunch,
+                    onCheckedChange = { onToggleAutoLaunch(bill, it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = AtlasBlack,
+                        checkedTrackColor = AtlasOrange
+                    )
                 )
                 IconButton(onClick = { onDeleteBill(bill) }) {
                     Icon(Icons.Default.Delete, "Excluir conta", tint = AtlasTextTertiary)
@@ -959,6 +1045,35 @@ private fun DueCalendarCard(
                 colors = fieldColors()
             )
         }
+        if (categoryNames.isNotEmpty()) {
+            CategoryDropdown(
+                categoryNames, billCategory, { billCategory = it },
+                "Categoria do lançamento"
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Lançar automaticamente",
+                    color = AtlasTextPrimary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "No dia do vencimento, o Atlas registra a despesa sozinho " +
+                        "e você só confirma na tela inicial.",
+                    color = AtlasTextTertiary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = autoLaunch,
+                onCheckedChange = { autoLaunch = it },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = AtlasBlack,
+                    checkedTrackColor = AtlasOrange
+                )
+            )
+        }
         Button(
             onClick = {
                 val amount = Money.parseBrl(amountText)
@@ -966,7 +1081,7 @@ private fun DueCalendarCard(
                 if (name.isNotBlank() && amount != null && amount > 0 &&
                     day != null && day in 1..31
                 ) {
-                    onAddBill(name.trim(), amount, day)
+                    onAddBill(name.trim(), amount, day, billCategory, autoLaunch)
                     name = ""
                     amountText = ""
                     dayText = ""
@@ -1184,5 +1299,30 @@ private fun BackupCard(
             color = AtlasTextTertiary,
             style = MaterialTheme.typography.bodySmall
         )
+    }
+}
+
+
+/** Decodifica imagem já reduzida (foto de 100 MP não estoura a memória). */
+private fun decodeSampled(
+    context: android.content.Context,
+    uri: Uri,
+    maxSide: Int
+): android.graphics.Bitmap? {
+    val bounds = android.graphics.BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+    }
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        android.graphics.BitmapFactory.decodeStream(input, null, bounds)
+    }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) {
+        sample *= 2
+    }
+    val options = android.graphics.BitmapFactory.Options().apply {
+        inSampleSize = sample
+    }
+    return context.contentResolver.openInputStream(uri)?.use { input ->
+        android.graphics.BitmapFactory.decodeStream(input, null, options)
     }
 }

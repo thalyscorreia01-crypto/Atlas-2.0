@@ -5,8 +5,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -20,7 +27,10 @@ import com.atlasfinance.app.ui.screens.cards.CardsScreen
 import com.atlasfinance.app.ui.screens.dashboard.DashboardScreen
 import com.atlasfinance.app.ui.screens.planning.PlanningScreen
 import com.atlasfinance.app.ui.screens.reports.ReportsScreen
+import com.atlasfinance.app.AtlasApplication
 import com.atlasfinance.app.ui.screens.settings.SettingsScreen
+import com.atlasfinance.app.ui.screens.spreadsheet.SpreadsheetScreen
+import kotlinx.coroutines.flow.combine
 import com.atlasfinance.app.ui.screens.tools.ToolsScreen
 import com.atlasfinance.app.ui.screens.transactions.TransactionsScreen
 import com.atlasfinance.app.ui.theme.AtlasBlack
@@ -36,6 +46,7 @@ sealed class Screen(val route: String, val title: String, val selectedIcon: Imag
     data object Reports : Screen("reports", "Relatórios", Icons.Filled.BarChart, Icons.Outlined.BarChart)
     data object Settings : Screen("settings", "Configurações", Icons.Filled.Settings, Icons.Outlined.Settings)
     data object Tools : Screen("tools", "Ferramentas", Icons.Filled.Build, Icons.Outlined.Build)
+    data object Spreadsheet : Screen("planilha", "Minha planilha", Icons.Filled.TableChart, Icons.Outlined.TableChart)
 }
 
 val bottomNavItems = listOf(
@@ -49,6 +60,33 @@ val bottomNavItems = listOf(
 
 @Composable
 fun AtlasNavGraph() {
+    val context = LocalContext.current
+    val app = remember { context.applicationContext as AtlasApplication }
+    // Planilha inicial: aparece na primeira abertura de quem ainda não
+    // tem dados. Quem já usa o Atlas não é forçado a refazer — a
+    // planilha fica editável em Configurações → Minha planilha.
+    val startFlow = remember {
+        combine(
+            app.settingsRepository.spreadsheetDone,
+            app.financeRepository.getAllTransactions(),
+            app.financeRepository.getAllBills()
+        ) { done, transactions, bills ->
+            when {
+                done -> Screen.Dashboard.route
+                transactions.isNotEmpty() || bills.isNotEmpty() ->
+                    Screen.Dashboard.route
+                else -> Screen.Spreadsheet.route
+            }
+        }
+    }
+    val startDestination by startFlow.collectAsState(initial = null)
+    if (startDestination == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = AtlasGreen)
+        }
+        return
+    }
+
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -56,7 +94,7 @@ fun AtlasNavGraph() {
     Scaffold(
         containerColor = AtlasBlack,
         bottomBar = {
-            NavigationBar(
+            if (currentDestination?.route != Screen.Spreadsheet.route) NavigationBar(
                 containerColor = AtlasBlack,
                 contentColor = AtlasGreen
             ) {
@@ -94,7 +132,7 @@ fun AtlasNavGraph() {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Screen.Dashboard.route,
+            startDestination = startDestination ?: Screen.Dashboard.route,
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(Screen.Dashboard.route) {
@@ -110,7 +148,28 @@ fun AtlasNavGraph() {
             composable(Screen.Planning.route) { PlanningScreen() }
             composable(Screen.Tools.route) { ToolsScreen() }
             composable(Screen.Reports.route) { ReportsScreen(onBack = { navController.popBackStack() }) }
-            composable(Screen.Settings.route) { SettingsScreen(onBack = { navController.popBackStack() }) }
+            composable(Screen.Settings.route) {
+                SettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenSpreadsheet = { navController.navigate(Screen.Spreadsheet.route) }
+                )
+            }
+            composable(Screen.Spreadsheet.route) {
+                val isFirstRun = startDestination == Screen.Spreadsheet.route &&
+                    navController.previousBackStackEntry == null
+                SpreadsheetScreen(
+                    isFirstRun = isFirstRun,
+                    onDone = {
+                        navController.navigate(Screen.Dashboard.route) {
+                            popUpTo(Screen.Spreadsheet.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onBack = if (isFirstRun) null else {
+                        { navController.popBackStack() }
+                    }
+                )
+            }
         }
     }
 }

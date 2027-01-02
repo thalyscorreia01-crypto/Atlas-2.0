@@ -12,7 +12,7 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE type = :type ORDER BY date DESC")
     fun getByType(type: String): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE date BETWEEN :start AND :end ORDER BY date DESC")
+    @Query("SELECT * FROM transactions WHERE date >= :start AND date < :end ORDER BY date DESC")
     fun getBetween(start: Long, end: Long): Flow<List<TransactionEntity>>
 
     @Query("SELECT SUM(amount) FROM transactions WHERE type = 'INCOME'")
@@ -39,18 +39,18 @@ interface TransactionDao {
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteById(id: Long)
 
-    /** Dedup de notificações: mesmo lançamento automático recente? */
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun getById(id: Long): TransactionEntity?
+
+    /** Lançamentos automáticos recentes, para dedup de notificações. */
     @Query(
-        "SELECT COUNT(*) FROM transactions WHERE isFromNotification = 1 " +
-            "AND type = :type AND amount = :amount AND description = :description " +
-            "AND date >= :sinceMillis"
+        "SELECT * FROM transactions WHERE isFromNotification = 1 " +
+            "AND type = :type AND date >= :sinceMillis"
     )
-    suspend fun countRecentNotificationDuplicate(
+    suspend fun recentNotificationTransactions(
         type: String,
-        amount: Double,
-        description: String,
         sinceMillis: Long
-    ): Int
+    ): List<TransactionEntity>
 
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()

@@ -48,6 +48,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        updateWidget()
+    }
+
     private fun updateWidget() {
         runCatching {
             val manager = AppWidgetManager.getInstance(this)

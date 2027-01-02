@@ -24,36 +24,69 @@ import java.util.concurrent.TimeUnit
  */
 class AiService {
 
-    private var api: AiApi? = null
-    private var baseUrl: String = SettingsRepository.DEFAULT_BASE_URL
-    private var apiKey: String = ""
-    private var model: String = SettingsRepository.DEFAULT_MODEL
+    private data class Config(
+        val api: AiApi,
+        val apiKey: String,
+        val model: String
+    )
+
+    @Volatile
+    private var config: Config? = null
+
+    private val sharedClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** Apaga a configuração em memória (chave removida nas Configurações). */
+    fun clear() {
+        config = null
+    }
 
     fun configure(
         baseUrl: String,
         apiKey: String,
         model: String = SettingsRepository.DEFAULT_MODEL
     ) {
-        this.baseUrl = normalizeBaseUrl(baseUrl)
-        this.apiKey = apiKey.trim()
-        this.model = model.trim().ifBlank { SettingsRepository.DEFAULT_MODEL }
-
+        val key = apiKey.trim()
+        if (key.isBlank()) {
+            clear()
+            return
+        }
+        val normalized = normalizeBaseUrl(baseUrl)
+        // URL inválida (sem https://, sem host) não pode derrubar o app:
+        // mantém desconfigurado e a tela orienta a corrigir.
+        val validUrl = runCatching {
+            val parsed = java.net.URL(normalized)
+            parsed.protocol == "https" && !parsed.host.isNullOrBlank()
+        }.getOrDefault(false)
+        if (!validUrl) {
+            clear()
+            return
+        }
         // Sem interceptor de log: requisições contêm a chave e o
         // contexto financeiro, e isso não deve ir para o logcat.
-        val client = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .build()
-
-        api = Retrofit.Builder()
-            .baseUrl(this.baseUrl)
-            .client(client)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-            .create(AiApi::class.java)
+        val api = runCatching {
+            Retrofit.Builder()
+                .baseUrl(normalized)
+                .client(sharedClient)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(AiApi::class.java)
+        }.getOrNull() ?: run {
+            clear()
+            return
+        }
+        config = Config(
+            api = api,
+            apiKey = key,
+            model = model.trim().ifBlank { SettingsRepository.DEFAULT_MODEL }
+        )
     }
 
-    fun isConfigured(): Boolean = apiKey.isNotBlank() && api != null
+    fun isConfigured(): Boolean = config != null
 
     suspend fun sendMessage(
         userMessage: String,
@@ -102,14 +135,17 @@ $financialContext
             messages.addAll(history.takeLast(12))
             messages.add(ChatMessageDto("user", userMessage))
 
+            val current = config ?: return Result.failure(
+                Exception("IA não configurada. Configure a chave em Configurações.")
+            )
             val request = ChatRequest(
-                model = model,
+                model = current.model,
                 messages = messages,
                 temperature = 0.6
             )
 
-            val response = api!!.chatCompletion(
-                authorization = "Bearer $apiKey",
+            val response = current.api.chatCompletion(
+                authorization = "Bearer ${current.apiKey}",
                 request = request
             )
 
@@ -117,8 +153,10 @@ $financialContext
                 ?: return Result.failure(Exception("Resposta vazia da IA"))
 
             Result.success(content)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception(friendlyError(e)))
         }
     }
 
@@ -149,8 +187,11 @@ $financialContext
                 "aparecer na foto, diga que precisa do preço. " +
                 (if (userNote.isBlank()) "" else "Observação minha: $userNote ") +
                 "\n\nCONTEXTO FINANCEIRO (resumo mínimo):\n$financialContext"
+            val current = config ?: return Result.failure(
+                Exception("IA não configurada. Configure a chave em Configurações.")
+            )
             val request = VisionChatRequest(
-                model = model,
+                model = current.model,
                 messages = listOf(
                     VisionMessageDto(
                         role = "user",
@@ -164,15 +205,17 @@ $financialContext
                     )
                 )
             )
-            val response = api!!.chatCompletionVision(
-                authorization = "Bearer $apiKey",
+            val response = current.api.chatCompletionVision(
+                authorization = "Bearer ${current.apiKey}",
                 request = request
             )
             val content = response.choices.firstOrNull()?.message?.content
                 ?: return Result.failure(Exception("Resposta vazia da IA"))
             Result.success(content)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception(friendlyError(e)))
         }
     }
 
@@ -186,6 +229,27 @@ $financialContext
             history = emptyList(),
             financialContext = financialContext
         )
+    }
+
+    /** Erros do provedor/rede traduzidos, com próximo passo. */
+    private fun friendlyError(e: Exception): String {
+        val message = e.message ?: ""
+        return when {
+            message.contains("401") || message.contains("403") ->
+                "A chave de IA foi recusada pelo provedor. Confira a chave " +
+                    "em Configurações (crie uma grátis em console.groq.com/keys)."
+            message.contains("429") ->
+                "O provedor limitou as consultas por agora (plano gratuito). " +
+                    "Espere um pouco e tente de novo."
+            message.contains("404") ->
+                "Modelo ou endereço não encontrado no provedor. Confira o " +
+                    "modelo e a Base URL em Configurações."
+            e is java.net.UnknownHostException ||
+                e is java.net.ConnectException ||
+                e is java.net.SocketTimeoutException ->
+                "Sem conexão com o provedor de IA. Confira sua internet e tente de novo."
+            else -> "Erro ao falar com a IA: $message"
+        }
     }
 
     companion object {
@@ -233,9 +297,10 @@ $financialContext
                 sb.appendLine()
             }
 
-            if (debts.isNotEmpty()) {
+            val activeDebts = debts.filter { it.remainingAmount > 0 }
+            if (activeDebts.isNotEmpty()) {
                 sb.appendLine("Dívidas:")
-                debts.forEach {
+                activeDebts.forEach {
                     val due = it.dueDay?.let { day -> " | vence dia $day" } ?: ""
                     sb.appendLine(
                         "- restante ${Money.formatBrl(it.remainingAmount)} de " +
@@ -258,9 +323,10 @@ $financialContext
                 sb.appendLine()
             }
 
-            if (goals.isNotEmpty()) {
+            val openGoals = goals.filter { !it.isCompleted }
+            if (openGoals.isNotEmpty()) {
                 sb.appendLine("Metas:")
-                goals.forEach {
+                openGoals.forEach {
                     val progress = if (it.targetAmount > 0) {
                         it.currentAmount / it.targetAmount * 100
                     } else 0.0

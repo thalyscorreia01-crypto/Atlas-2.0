@@ -1,5 +1,6 @@
 package com.atlasfinance.app.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -13,6 +14,8 @@ data class TransactionEntity(
     val date: Long, // epoch millis
     val accountOrCard: String? = null,
     val isFromNotification: Boolean = false,
+    /** Lançamento automático aguardando revisão rápida (false = pendente). */
+    @ColumnInfo(defaultValue = "1") val reviewed: Boolean = true,
     val notes: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )

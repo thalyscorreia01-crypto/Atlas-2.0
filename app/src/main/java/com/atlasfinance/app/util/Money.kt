@@ -25,8 +25,10 @@ object Money {
     private val ptBr: Locale = Locale("pt", "BR")
 
     // Valor precedido de R$ dentro de um texto maior (notificações).
+    // O lookahead evita truncar valor malformado ("R$ 12.34,56" não
+    // vira 12,34; "R$ 10,999" não vira 10,99): ou casa inteiro ou nada.
     private val amountInTextRegex = Regex(
-        """(?i)R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)"""
+        """(?i)(-)?\s*R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![\d.,])"""
     )
 
     fun parseBrl(raw: String?): Double? {
@@ -106,9 +108,14 @@ object Money {
      */
     fun extractBrl(text: String): Double? {
         val match = amountInTextRegex.find(text) ?: return null
-        return parseBrl(match.groupValues[1])
+        val value = parseBrl(match.groupValues[2]) ?: return null
+        return if (match.groupValues[1] == "-") -value else value
     }
 
     fun formatBrl(value: Double): String =
-        NumberFormat.getCurrencyInstance(ptBr).format(value)
+        if (value.isFinite()) {
+            NumberFormat.getCurrencyInstance(ptBr).format(value)
+        } else {
+            "R$ 0,00"
+        }
 }

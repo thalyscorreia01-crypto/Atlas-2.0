@@ -5,12 +5,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atlasfinance.app.AtlasApplication
 import com.atlasfinance.app.data.local.entity.TransactionEntity
+import com.atlasfinance.app.util.Automation
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
-    private val repo = (application as AtlasApplication).financeRepository
+    private val app = application as AtlasApplication
+    private val repo = app.financeRepository
 
     val balance: StateFlow<Double> = repo.getBalance()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
@@ -26,4 +29,52 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     val budgets = repo.getAllBudgets()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val goals = repo.getAllGoals()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Fechamento automático do mês anterior (texto, pode ser vazio). */
+    val monthCloseText = app.settingsRepository.monthCloseText
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    /** Confirma um lançamento automático da fila de revisão. */
+    fun confirmTransaction(tx: TransactionEntity) {
+        viewModelScope.launch { repo.confirmTransaction(tx) }
+    }
+
+    fun deleteTransaction(tx: TransactionEntity) {
+        viewModelScope.launch { repo.deleteTransaction(tx) }
+    }
+
+    /** Atalho de um toque: lança a despesa frequente de novo, hoje. */
+    fun quickLaunch(shortcut: Automation.QuickShortcut) {
+        viewModelScope.launch {
+            repo.insertTransaction(
+                TransactionEntity(
+                    type = "EXPENSE",
+                    amount = shortcut.amount,
+                    description = shortcut.description,
+                    category = shortcut.category,
+                    date = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    /** Aporte sugerido na meta (um toque), sem passar do alvo. */
+    fun contributeToGoal(suggestion: Automation.GoalSuggestion) {
+        viewModelScope.launch {
+            val goal = suggestion.goal
+            val newAmount = minOf(
+                goal.targetAmount,
+                goal.currentAmount + suggestion.suggestedAmount
+            )
+            repo.updateGoal(
+                goal.copy(
+                    currentAmount = newAmount,
+                    isCompleted = newAmount >= goal.targetAmount
+                )
+            )
+        }
+    }
 }

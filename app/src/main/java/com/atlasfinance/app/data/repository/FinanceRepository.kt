@@ -7,6 +7,8 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import com.atlasfinance.app.util.FinanceInsights
+import com.atlasfinance.app.util.SpreadsheetData
 
 class FinanceRepository(
     private val database: com.atlasfinance.app.data.local.AtlasDatabase,
@@ -22,18 +24,93 @@ class FinanceRepository(
     // Transactions
     fun getAllTransactions(): Flow<List<TransactionEntity>> = transactionDao.getAll()
     fun getTransactionsByType(type: String) = transactionDao.getByType(type)
-    suspend fun insertTransaction(tx: TransactionEntity) = transactionDao.insert(tx)
-    suspend fun updateTransaction(tx: TransactionEntity) = transactionDao.update(tx)
-    suspend fun deleteTransaction(tx: TransactionEntity) = transactionDao.delete(tx)
+    /**
+     * Insere e mantém a fatura do cartão atualizada sozinha: despesa no
+     * crédito (categoria do listener ou conta/cartão com o nome do
+     * cartão) soma na fatura atual e reduz o limite disponível.
+     * Tudo numa transação; editar/excluir reverte o efeito na fatura.
+     */
+    suspend fun insertTransaction(tx: TransactionEntity): Long {
+        requireValidTransaction(tx)
+        return database.withTransaction {
+            // Re-inserir com id existente não soma na fatura de novo.
+            val existing = if (tx.id != 0L) transactionDao.getById(tx.id) else null
+            if (existing != null) applyCardEffect(existing, -1)
+            val id = transactionDao.insert(tx)
+            applyCardEffect(tx, +1)
+            id
+        }
+    }
+
+    suspend fun updateTransaction(tx: TransactionEntity) {
+        requireValidTransaction(tx)
+        database.withTransaction {
+            val old = transactionDao.getById(tx.id)
+            if (old != null) applyCardEffect(old, -1)
+            transactionDao.update(tx)
+            applyCardEffect(tx, +1)
+        }
+    }
+
+    suspend fun deleteTransaction(tx: TransactionEntity) {
+        database.withTransaction {
+            val old = transactionDao.getById(tx.id) ?: tx
+            applyCardEffect(old, -1)
+            transactionDao.delete(old)
+        }
+    }
+
+    /** Soma (+1) ou reverte (-1) o efeito da despesa na fatura do cartão. */
+    private suspend fun applyCardEffect(tx: TransactionEntity, sign: Int) {
+        if (tx.type != "EXPENSE" || tx.amount <= 0) return
+        val cards = creditCardDao.getAll().first()
+        val card = cards.firstOrNull { c ->
+            tx.accountOrCard?.equals(c.name, ignoreCase = true) == true
+        } ?: if (tx.category == "Cartão de crédito" && cards.size == 1) {
+            cards.first()
+        } else {
+            null
+        } ?: return
+        creditCardDao.update(
+            card.copy(
+                currentInvoice = (card.currentInvoice + sign * tx.amount)
+                    .coerceAtLeast(0.0),
+                // Sem clamp: limite disponível negativo mostra o estouro.
+                availableLimit = card.availableLimit - sign * tx.amount
+            )
+        )
+    }
+
+    private fun requireValidTransaction(tx: TransactionEntity) {
+        require(tx.type == "INCOME" || tx.type == "EXPENSE") { "Tipo inválido" }
+        require(tx.amount.isFinite() && tx.amount >= 0) { "Valor inválido" }
+        require(tx.date > 0) { "Data inválida" }
+    }
+
+    /** Confirma um lançamento automático da fila de revisão. */
+    suspend fun confirmTransaction(tx: TransactionEntity) {
+        transactionDao.update(tx.copy(reviewed = true))
+    }
+
+    fun getPendingReview(): Flow<List<TransactionEntity>> =
+        transactionDao.getAll().map { txs -> txs.filter { !it.reviewed } }
 
     suspend fun hasRecentNotificationDuplicate(
         type: String,
         amount: Double,
         description: String,
         sinceMillis: Long
-    ): Boolean = transactionDao.countRecentNotificationDuplicate(
-        type, amount, description, sinceMillis
-    ) > 0
+    ): Boolean {
+        // Compara em centavos e descrição normalizada (caixa/acento),
+        // numa janela fechada — igualdade exata de Double falhava.
+        val cents = kotlin.math.round(amount * 100).toLong()
+        val normalized = FinanceInsights.normalizeText(description)
+        return transactionDao.recentNotificationTransactions(type, sinceMillis)
+            .any { tx ->
+                kotlin.math.round(tx.amount * 100).toLong() == cents &&
+                    FinanceInsights.normalizeText(tx.description) == normalized
+            }
+    }
 
     fun getTotalIncome(): Flow<Double> = transactionDao.getTotalIncome().map { it ?: 0.0 }
     fun getTotalExpense(): Flow<Double> = transactionDao.getTotalExpense().map { it ?: 0.0 }
@@ -45,19 +122,36 @@ class FinanceRepository(
 
     // Debts
     fun getAllDebts(): Flow<List<DebtEntity>> = debtDao.getAll()
-    suspend fun insertDebt(debt: DebtEntity) = debtDao.insert(debt)
+    suspend fun insertDebt(debt: DebtEntity): Long {
+        require(debt.totalAmount.isFinite() && debt.remainingAmount.isFinite()) {
+            "Valor de dívida inválido"
+        }
+        require(debt.dueDay == null || debt.dueDay in 1..31) { "Dia inválido" }
+        return debtDao.insert(debt)
+    }
     suspend fun updateDebt(debt: DebtEntity) = debtDao.update(debt)
     suspend fun deleteDebt(debt: DebtEntity) = debtDao.delete(debt)
 
     // Cards
     fun getAllCards(): Flow<List<CreditCardEntity>> = creditCardDao.getAll()
-    suspend fun insertCard(card: CreditCardEntity) = creditCardDao.insert(card)
+    suspend fun insertCard(card: CreditCardEntity): Long {
+        require(card.limitAmount.isFinite() && card.currentInvoice.isFinite()) {
+            "Valor de cartão inválido"
+        }
+        require(card.closingDay in 1..31 && card.dueDay in 1..31) { "Dia inválido" }
+        return creditCardDao.insert(card)
+    }
     suspend fun updateCard(card: CreditCardEntity) = creditCardDao.update(card)
     suspend fun deleteCard(card: CreditCardEntity) = creditCardDao.delete(card)
 
     // Goals
     fun getAllGoals(): Flow<List<GoalEntity>> = goalDao.getAll()
-    suspend fun insertGoal(goal: GoalEntity) = goalDao.insert(goal)
+    suspend fun insertGoal(goal: GoalEntity): Long {
+        require(goal.targetAmount.isFinite() && goal.targetAmount > 0) {
+            "Valor de meta inválido"
+        }
+        return goalDao.insert(goal)
+    }
     suspend fun updateGoal(goal: GoalEntity) = goalDao.update(goal)
     suspend fun deleteGoal(goal: GoalEntity) = goalDao.delete(goal)
 
@@ -68,22 +162,196 @@ class FinanceRepository(
 
     // Orçamentos por categoria
     fun getAllBudgets(): Flow<List<CategoryBudgetEntity>> = categoryBudgetDao.getAll()
-    suspend fun upsertBudget(budget: CategoryBudgetEntity) = categoryBudgetDao.insert(budget)
+    suspend fun upsertBudget(budget: CategoryBudgetEntity) {
+        require(budget.monthlyLimit.isFinite() && budget.monthlyLimit >= 0) {
+            "Orçamento inválido"
+        }
+        categoryBudgetDao.insert(budget)
+    }
     suspend fun deleteBudget(budget: CategoryBudgetEntity) = categoryBudgetDao.delete(budget)
 
     // Desafios de economia
     fun getAllChallenges(): Flow<List<ChallengeEntity>> = challengeDao.getAll()
-    suspend fun insertChallenge(challenge: ChallengeEntity) = challengeDao.insert(challenge)
+    suspend fun insertChallenge(challenge: ChallengeEntity): Long {
+        require(challenge.days >= 1) { "Desafio precisa de pelo menos 1 dia" }
+        return challengeDao.insert(challenge)
+    }
     suspend fun deleteChallenge(challenge: ChallengeEntity) = challengeDao.delete(challenge)
 
     // Contas recorrentes (calendário de vencimentos)
     fun getAllBills(): Flow<List<BillEntity>> = billDao.getAll()
-    suspend fun insertBill(bill: BillEntity) = billDao.insert(bill)
+    suspend fun insertBill(bill: BillEntity): Long {
+        require(bill.amount.isFinite() && bill.amount >= 0) { "Valor inválido" }
+        require(bill.dueDay in 1..31) { "Dia de vencimento inválido" }
+        return billDao.insert(bill)
+    }
+    suspend fun updateBill(bill: BillEntity) = billDao.update(bill)
+
+    /**
+     * Lança a conta recorrente do mês e marca como lançada, numa
+     * transação só (crash entre insert e marcação relançaria a conta).
+     * A data do lançamento é o dia de vencimento deste mês.
+     */
+    suspend fun launchBillForMonth(bill: BillEntity, monthKey: String): Boolean {
+        return database.withTransaction {
+            val current = billDao.getAll().first().firstOrNull { it.id == bill.id }
+                ?: return@withTransaction false
+            if (current.lastLaunchedMonth == monthKey) return@withTransaction false
+            val now = System.currentTimeMillis()
+            val dueCal = java.util.Calendar.getInstance().apply {
+                timeInMillis = FinanceInsights.startOfDay(now)
+                set(
+                    java.util.Calendar.DAY_OF_MONTH,
+                    minOf(
+                        current.dueDay.coerceIn(1, 31),
+                        FinanceInsights.daysInMonth(now)
+                    )
+                )
+            }
+            insertTransaction(
+                TransactionEntity(
+                    type = if (current.kind == "INCOME") "INCOME" else "EXPENSE",
+                    amount = current.amount,
+                    description = current.name,
+                    category = current.category,
+                    date = dueCal.timeInMillis,
+                    reviewed = false,
+                    notes = "Lançamento automático de conta recorrente"
+                )
+            )
+            billDao.update(current.copy(lastLaunchedMonth = monthKey))
+            true
+        }
+    }
     suspend fun deleteBill(bill: BillEntity) = billDao.delete(bill)
 
+    /**
+     * Salva a planilha inicial alimentando o resto do app, sem duplicar
+     * em edições repetidas:
+     * - receitas/despesas viram contas recorrentes automáticas
+     *   (fromSpreadsheet), atualizadas por nome; linhas removidas
+     *   apagam só a recorrente que veio da planilha;
+     * - despesas também viram orçamento mensal por categoria (soma);
+     * - cartões e dívidas são criados/atualizados por nome.
+     * Nada do que o usuário já tinha fora da planilha é apagado.
+     */
+    suspend fun syncSpreadsheet(data: SpreadsheetData) {
+        database.withTransaction {
+            val existingBills = billDao.getAll().first()
+            val sheetBills = existingBills.filter { it.fromSpreadsheet }
+            val rows = data.validIncomes().map { it to "INCOME" } +
+                data.validExpenses().map { it to "EXPENSE" }
+            val keptIds = mutableSetOf<Long>()
+            for ((row, kind) in rows) {
+                val match = sheetBills.firstOrNull {
+                    it.kind == kind &&
+                        FinanceInsights.normalizeText(it.name) ==
+                        FinanceInsights.normalizeText(row.name)
+                } ?: existingBills.firstOrNull {
+                    !it.fromSpreadsheet && it.kind == kind &&
+                        FinanceInsights.normalizeText(it.name) ==
+                        FinanceInsights.normalizeText(row.name)
+                }
+                val bill = (match ?: BillEntity(
+                    name = row.name.trim(),
+                    amount = row.amount,
+                    dueDay = row.day.coerceIn(1, 31)
+                )).copy(
+                    name = row.name.trim(),
+                    amount = row.amount,
+                    dueDay = row.day.coerceIn(1, 31),
+                    category = row.category,
+                    autoLaunch = true,
+                    kind = kind,
+                    fromSpreadsheet = true
+                )
+                if (match == null) {
+                    keptIds.add(billDao.insert(bill))
+                } else {
+                    billDao.update(bill)
+                    keptIds.add(match.id)
+                }
+            }
+            sheetBills.filter { it.id !in keptIds }
+                .forEach { billDao.delete(it) }
+
+            // Orçamentos por categoria a partir das despesas da planilha.
+            data.validExpenses()
+                .groupBy { it.category }
+                .forEach { (category, categoryRows) ->
+                    categoryBudgetDao.insert(
+                        CategoryBudgetEntity(
+                            category = category,
+                            monthlyLimit = categoryRows.sumOf { it.amount }
+                        )
+                    )
+                }
+
+            // Cartões: valor da linha = fatura atual conhecida.
+            val existingCards = creditCardDao.getAll().first()
+            for (row in data.validCards()) {
+                val match = existingCards.firstOrNull {
+                    FinanceInsights.normalizeText(it.name) ==
+                        FinanceInsights.normalizeText(row.name)
+                }
+                if (match == null) {
+                    creditCardDao.insert(
+                        CreditCardEntity(
+                            name = row.name.trim(),
+                            lastFourDigits = "",
+                            limitAmount = 0.0,
+                            currentInvoice = row.amount,
+                            availableLimit = 0.0,
+                            closingDay = (row.day - 7).let {
+                                if (it < 1) it + 28 else it
+                            }.coerceIn(1, 31),
+                            dueDay = row.day.coerceIn(1, 31)
+                        )
+                    )
+                } else {
+                    creditCardDao.update(
+                        match.copy(
+                            currentInvoice = row.amount,
+                            dueDay = row.day.coerceIn(1, 31)
+                        )
+                    )
+                }
+            }
+
+            // Dívidas: valor da linha = saldo devedor atual.
+            val existingDebts = debtDao.getAll().first()
+            for (row in data.validDebts()) {
+                val match = existingDebts.firstOrNull {
+                    FinanceInsights.normalizeText(it.name) ==
+                        FinanceInsights.normalizeText(row.name)
+                }
+                if (match == null) {
+                    debtDao.insert(
+                        DebtEntity(
+                            name = row.name.trim(),
+                            totalAmount = row.amount,
+                            remainingAmount = row.amount,
+                            dueDay = row.day.coerceIn(1, 31)
+                        )
+                    )
+                } else {
+                    debtDao.update(
+                        match.copy(
+                            remainingAmount = row.amount,
+                            dueDay = row.day.coerceIn(1, 31)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     // Backup: fotografia completa dos dados financeiros (sem chave de IA).
-    suspend fun exportSnapshot(): BackupSnapshot = BackupSnapshot(
-        version = 2,
+    suspend fun exportSnapshot(): BackupSnapshot =
+        database.withTransaction { exportSnapshotInternal() }
+
+    private suspend fun exportSnapshotInternal(): BackupSnapshot = BackupSnapshot(
+        version = 3,
         exportedAt = System.currentTimeMillis(),
         transactions = transactionDao.getAll().first(),
         debts = debtDao.getAll().first(),
@@ -100,11 +368,95 @@ class FinanceRepository(
      * Valida o essencial ANTES de apagar qualquer coisa e faz tudo
      * numa transação: backup inválido não destrói os dados atuais.
      */
-    suspend fun importSnapshot(snapshot: BackupSnapshot) {
-        require(snapshot.version in 1..2) { "Versão de backup não suportada" }
-        snapshot.transactions.forEach { tx ->
-            require(tx.type == "INCOME" || tx.type == "EXPENSE") { "Movimentação inválida" }
-            require(tx.amount.isFinite()) { "Valor inválido no backup" }
+    suspend fun importSnapshot(rawSnapshot: BackupSnapshot) {
+        require(rawSnapshot.version in 1..3) { "Versão de backup não suportada" }
+        // Backup vazio não pode apagar tudo.
+        val totalItems = rawSnapshot.transactions.size + rawSnapshot.debts.size +
+            rawSnapshot.cards.size + rawSnapshot.goals.size +
+            rawSnapshot.categories.size + rawSnapshot.budgets.size +
+            rawSnapshot.challenges.size + rawSnapshot.bills.size
+        require(totalItems > 0) { "Backup vazio: nada para importar" }
+
+        // Gson ignora defaults do Kotlin: backup antigo vem com campos
+        // novos zerados/nulos. Normaliza antes de validar/gravar.
+        val snapshot = rawSnapshot.copy(
+            transactions = rawSnapshot.transactions.map { tx ->
+                tx.copy(
+                    description = (tx.description as String?) ?: "",
+                    category = (tx.category as String?) ?: "Outros",
+                    reviewed = if (rawSnapshot.version < 3) true else tx.reviewed
+                )
+            },
+            bills = rawSnapshot.bills.map { bill ->
+                bill.copy(
+                    name = (bill.name as String?) ?: "Conta",
+                    category = (bill.category as String?) ?: "Outros",
+                    kind = (bill.kind as String?)?.takeIf {
+                        it == "INCOME" || it == "EXPENSE"
+                    } ?: "EXPENSE",
+                    dueDay = bill.dueDay.coerceIn(1, 31)
+                )
+            },
+            categories = rawSnapshot.categories.map { cat ->
+                cat.copy(
+                    name = (cat.name as String?) ?: "Outros",
+                    type = (cat.type as String?)?.takeIf {
+                        it == "INCOME" || it == "EXPENSE"
+                    } ?: "EXPENSE",
+                    icon = (cat.icon as String?) ?: "category",
+                    colorHex = (cat.colorHex as String?) ?: "#00E676"
+                )
+            }
+        )
+
+        fun requireUniqueIds(ids: List<Long>, label: String) {
+            val nonZero = ids.filter { it != 0L }
+            require(nonZero.size == nonZero.toSet().size) {
+                "Backup com $label duplicados"
+            }
+        }
+        requireUniqueIds(snapshot.transactions.map { it.id }, "movimentações")
+        requireUniqueIds(snapshot.debts.map { it.id }, "dívidas")
+        requireUniqueIds(snapshot.cards.map { it.id }, "cartões")
+        requireUniqueIds(snapshot.goals.map { it.id }, "metas")
+        requireUniqueIds(snapshot.challenges.map { it.id }, "desafios")
+        requireUniqueIds(snapshot.bills.map { it.id }, "contas")
+
+        snapshot.transactions.forEach { requireValidTransaction(it) }
+        snapshot.debts.forEach { debt ->
+            require(debt.totalAmount.isFinite() && debt.remainingAmount.isFinite()) {
+                "Dívida inválida no backup"
+            }
+            require(debt.dueDay == null || debt.dueDay in 1..31) {
+                "Dia de dívida inválido no backup"
+            }
+        }
+        snapshot.cards.forEach { card ->
+            require(
+                card.limitAmount.isFinite() && card.currentInvoice.isFinite() &&
+                    card.availableLimit.isFinite()
+            ) { "Cartão inválido no backup" }
+            require(card.closingDay in 1..31 && card.dueDay in 1..31) {
+                "Dia de cartão inválido no backup"
+            }
+        }
+        snapshot.goals.forEach { goal ->
+            require(goal.targetAmount.isFinite() && goal.currentAmount.isFinite()) {
+                "Meta inválida no backup"
+            }
+        }
+        snapshot.bills.forEach { bill ->
+            require(bill.amount.isFinite() && bill.amount >= 0) {
+                "Conta inválida no backup"
+            }
+        }
+        snapshot.budgets.forEach { budget ->
+            require(budget.monthlyLimit.isFinite() && budget.monthlyLimit >= 0) {
+                "Orçamento inválido no backup"
+            }
+        }
+        snapshot.challenges.forEach { challenge ->
+            require(challenge.days >= 1) { "Desafio inválido no backup" }
         }
         database.withTransaction { importSnapshotInternal(snapshot) }
     }
@@ -131,7 +483,7 @@ class FinanceRepository(
 
 /** Formato do arquivo de backup JSON do Atlas. */
 data class BackupSnapshot(
-    val version: Int = 2,
+    val version: Int = 3,
     val exportedAt: Long = 0,
     val transactions: List<TransactionEntity> = emptyList(),
     val debts: List<DebtEntity> = emptyList(),

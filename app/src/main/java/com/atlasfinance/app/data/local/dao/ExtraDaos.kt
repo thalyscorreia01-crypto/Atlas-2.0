@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import com.atlasfinance.app.data.local.entity.BillEntity
 import com.atlasfinance.app.data.local.entity.CategoryBudgetEntity
 import com.atlasfinance.app.data.local.entity.ChallengeEntity
@@ -47,6 +48,9 @@ interface BillDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(bill: BillEntity): Long
+
+    @Update
+    suspend fun update(bill: BillEntity)
 
     @Delete
     suspend fun delete(bill: BillEntity)

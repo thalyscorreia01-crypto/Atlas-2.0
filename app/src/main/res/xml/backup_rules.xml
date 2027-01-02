@@ -5,5 +5,8 @@
      Arquivo real: files/datastore/atlas_settings.preferences_pb -->
 <full-backup-content>
     <exclude domain="file" path="datastore/atlas_settings.preferences_pb"/>
-    <exclude domain="sharedpref" path="atlas_secure_prefs.xml"/>
+    <exclude domain="database" path="atlas_finance.db"/>
+    <exclude domain="database" path="atlas_finance.db-wal"/>
+    <exclude domain="database" path="atlas_finance.db-shm"/>
+    <exclude domain="sharedpref" path="atlas_alerts.xml"/>
 </full-backup-content>

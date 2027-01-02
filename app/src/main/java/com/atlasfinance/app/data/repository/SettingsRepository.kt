@@ -45,6 +45,15 @@ class SettingsRepository(private val context: Context) {
         private val WEEKLY_REPORT = stringPreferencesKey("weekly_report")
         private val WEEKLY_REPORT_AT = longPreferencesKey("weekly_report_at")
         private val BILL_REMINDERS = booleanPreferencesKey("bill_reminders")
+        private val AUTO_CATEGORIZE = booleanPreferencesKey("auto_categorize")
+        private val AUTO_WEEKLY_REPORT = booleanPreferencesKey("auto_weekly_report")
+        private val PROACTIVE_ALERTS = booleanPreferencesKey("proactive_alerts")
+        private val MONTH_CLOSE = booleanPreferencesKey("month_close_summary")
+        private val MONTH_CLOSE_TEXT = stringPreferencesKey("month_close_text")
+        private val MONTH_CLOSE_MONTH = stringPreferencesKey("month_close_month")
+        private val LAST_ACCOUNT_OR_CARD = stringPreferencesKey("last_account_or_card")
+        private val SPREADSHEET_DONE = booleanPreferencesKey("spreadsheet_done")
+        private val SPREADSHEET_JSON = stringPreferencesKey("spreadsheet_json")
 
         /** Preset padrão: Groq (gratuito, compatível com API da OpenAI). */
         const val DEFAULT_BASE_URL = "https://api.groq.com/openai/v1/"
@@ -107,6 +116,79 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[BILL_REMINDERS] = enabled }
     }
 
+    // --- Automação (1.2.0): tudo opt-out simples, padrão ligado ---
+
+    /** Aprender categoria pela descrição/histórico. Padrão: ligado. */
+    val autoCategorizeEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[AUTO_CATEGORIZE] ?: true }
+
+    suspend fun setAutoCategorize(enabled: Boolean) {
+        context.dataStore.edit { it[AUTO_CATEGORIZE] = enabled }
+    }
+
+    /** Gerar o relatório semanal sozinho e avisar. Padrão: ligado. */
+    val autoWeeklyReportEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[AUTO_WEEKLY_REPORT] ?: true }
+
+    suspend fun setAutoWeeklyReport(enabled: Boolean) {
+        context.dataStore.edit { it[AUTO_WEEKLY_REPORT] = enabled }
+    }
+
+    /** Alertas proativos (orçamento, fechamento, gasto incomum). Padrão: ligado. */
+    val proactiveAlertsEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[PROACTIVE_ALERTS] ?: true }
+
+    suspend fun setProactiveAlerts(enabled: Boolean) {
+        context.dataStore.edit { it[PROACTIVE_ALERTS] = enabled }
+    }
+
+    /** Resumo automático do mês anterior no dia 1º. Padrão: ligado. */
+    val monthCloseEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[MONTH_CLOSE] ?: true }
+
+    suspend fun setMonthClose(enabled: Boolean) {
+        context.dataStore.edit { it[MONTH_CLOSE] = enabled }
+    }
+
+    /** Último fechamento de mês gerado (texto + mês yyyy-MM). */
+    val monthCloseText: Flow<String> =
+        context.dataStore.data.map { it[MONTH_CLOSE_TEXT] ?: "" }
+    val monthCloseMonth: Flow<String> =
+        context.dataStore.data.map { it[MONTH_CLOSE_MONTH] ?: "" }
+
+    suspend fun setMonthCloseSummary(month: String, text: String) {
+        context.dataStore.edit {
+            it[MONTH_CLOSE_MONTH] = month
+            it[MONTH_CLOSE_TEXT] = text
+        }
+    }
+
+    /** Última conta/cartão usado num lançamento manual. */
+    val lastAccountOrCard: Flow<String> =
+        context.dataStore.data.map { it[LAST_ACCOUNT_OR_CARD] ?: "" }
+
+    suspend fun setLastAccountOrCard(value: String) {
+        context.dataStore.edit { it[LAST_ACCOUNT_OR_CARD] = value.trim() }
+    }
+
+    // --- Planilha inicial ("Minha planilha") ---
+
+    /** Já concluiu ou pulou a planilha inicial. */
+    val spreadsheetDone: Flow<Boolean> =
+        context.dataStore.data.map { it[SPREADSHEET_DONE] ?: false }
+
+    suspend fun setSpreadsheetDone(done: Boolean) {
+        context.dataStore.edit { it[SPREADSHEET_DONE] = done }
+    }
+
+    /** Linhas da planilha em JSON (receitas, despesas, cartões, dívidas). */
+    val spreadsheetJson: Flow<String> =
+        context.dataStore.data.map { it[SPREADSHEET_JSON] ?: "" }
+
+    suspend fun setSpreadsheetJson(json: String) {
+        context.dataStore.edit { it[SPREADSHEET_JSON] = json }
+    }
+
     suspend fun setNotificationMonitoring(enabled: Boolean) {
         context.dataStore.edit { it[NOTIFICATION_ENABLED] = enabled }
     }
@@ -151,6 +233,7 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    @Synchronized
     private fun getOrCreateKeystoreKey(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keyStore.getKey(KEYSTORE_ALIAS, null) as? SecretKey)?.let { return it }

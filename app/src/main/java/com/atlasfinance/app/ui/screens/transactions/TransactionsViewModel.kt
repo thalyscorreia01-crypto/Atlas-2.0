@@ -32,6 +32,17 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    fun updateTransaction(tx: TransactionEntity) {
+        viewModelScope.launch {
+            // Editar também confirma: sai da fila de revisão.
+            repo.updateTransaction(tx.copy(reviewed = true))
+        }
+    }
+
+    fun confirmTransaction(tx: TransactionEntity) {
+        viewModelScope.launch { repo.confirmTransaction(tx) }
+    }
+
     fun deleteTransaction(tx: TransactionEntity) {
         viewModelScope.launch {
             repo.deleteTransaction(tx)

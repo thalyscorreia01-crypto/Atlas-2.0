@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlasfinance.app.ui.theme.*
+import com.atlasfinance.app.util.Automation
 import com.atlasfinance.app.util.FinanceInsights
 import com.atlasfinance.app.util.Money
 import java.text.NumberFormat
@@ -40,6 +41,8 @@ fun DashboardScreen(
     val expense by viewModel.expense.collectAsState()
     val recentTransactions by viewModel.recentTransactions.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
+    val goals by viewModel.goals.collectAsState()
+    val monthCloseText by viewModel.monthCloseText.collectAsState()
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     Scaffold(
@@ -128,14 +131,14 @@ fun DashboardScreen(
                 ) {
                     SummaryCard(
                         modifier = Modifier.weight(1f),
-                        title = "Receitas",
+                        title = "Receitas (total)",
                         value = currency.format(income),
                         color = AtlasGreen,
                         icon = Icons.Default.ArrowDownward
                     )
                     SummaryCard(
                         modifier = Modifier.weight(1f),
-                        title = "Despesas",
+                        title = "Despesas (total)",
                         value = currency.format(expense),
                         color = AtlasRed,
                         icon = Icons.Default.ArrowUpward
@@ -169,7 +172,11 @@ fun DashboardScreen(
                             Icon(Icons.Default.Today, null, tint = AtlasGreen, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Hoje você pode gastar até ${Money.formatBrl(daily)}",
+                                if (daily >= 0) {
+                                    "Hoje você pode gastar até ${Money.formatBrl(daily)}"
+                                } else {
+                                    "Saldo negativo: segure os gastos hoje"
+                                },
                                 color = if (daily >= 0) AtlasGreen else AtlasRed,
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium
@@ -211,6 +218,191 @@ fun DashboardScreen(
                             Text(
                                 "Relatório semanal, orçamentos e ferramentas →",
                                 color = AtlasCyan
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Fila de revisão rápida: lançamentos automáticos esperando
+            // um toque de confirmação (ou exclusão).
+            val pendingReview = recentTransactions.filter { !it.reviewed }
+            if (pendingReview.isNotEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = AtlasCard)
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Bolt, null, tint = AtlasOrange, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Para confirmar (${pendingReview.size})",
+                                    color = AtlasTextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Text(
+                                "O Atlas lançou sozinho. Confirme com um toque ou exclua se estiver errado.",
+                                color = AtlasTextSecondary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            pendingReview.take(5).forEach { tx ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            tx.description.removePrefix("[Auto] "),
+                                            color = AtlasTextPrimary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            "${tx.category} • " +
+                                                (if (tx.type == "INCOME") "+" else "-") +
+                                                currency.format(tx.amount),
+                                            color = if (tx.type == "INCOME") AtlasGreen else AtlasRed,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    IconButton(onClick = { viewModel.confirmTransaction(tx) }) {
+                                        Icon(Icons.Default.CheckCircle, "Confirmar", tint = AtlasGreen)
+                                    }
+                                    IconButton(onClick = { viewModel.deleteTransaction(tx) }) {
+                                        Icon(Icons.Default.Delete, "Excluir", tint = AtlasTextTertiary)
+                                    }
+                                }
+                            }
+                            if (pendingReview.size > 5) {
+                                Text(
+                                    "E mais ${pendingReview.size - 5} na aba Movimentações.",
+                                    color = AtlasTextTertiary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Atalhos de um toque: despesas que ele repete sempre.
+            val shortcuts = Automation.quickShortcuts(recentTransactions)
+            if (shortcuts.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Lançamento rápido",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AtlasTextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            shortcuts.forEach { shortcut ->
+                                AssistChip(
+                                    onClick = { viewModel.quickLaunch(shortcut) },
+                                    label = {
+                                        Text(
+                                            "${shortcut.description} • " +
+                                                Money.formatBrl(shortcut.amount),
+                                            maxLines = 1
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.Add, null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = AtlasCard,
+                                        labelColor = AtlasTextPrimary,
+                                        leadingIconContentColor = AtlasGreen
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Aporte de meta sugerido quando entrou receita no mês.
+            val goalSuggestion = Automation.suggestGoalContribution(goals, recentTransactions)
+            if (goalSuggestion != null) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = AtlasCard)
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Flag, null, tint = AtlasCyan, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Que tal guardar ${Money.formatBrl(goalSuggestion.suggestedAmount)} " +
+                                        "para "${goalSuggestion.goal.title}"?",
+                                    color = AtlasTextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Text(
+                                "É 15% da receita deste mês. Um toque e o aporte entra na meta.",
+                                color = AtlasTextSecondary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Button(
+                                onClick = { viewModel.contributeToGoal(goalSuggestion) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AtlasGreen,
+                                    contentColor = AtlasBlack
+                                )
+                            ) { Text("Guardar agora") }
+                        }
+                    }
+                }
+            }
+
+            // Fechamento automático do mês anterior.
+            if (monthCloseText.isNotBlank()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = AtlasCard)
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.CalendarMonth, null, tint = AtlasCyan, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Fechamento do mês passado",
+                                    color = AtlasTextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Text(
+                                monthCloseText,
+                                color = AtlasTextSecondary,
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }

@@ -8,9 +8,6 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.atlasfinance.app.data.local.dao.*
 import com.atlasfinance.app.data.local.entity.*
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 @Database(
     entities = [
@@ -24,7 +21,7 @@ import kotlinx.coroutines.launch
         ChallengeEntity::class,
         BillEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AtlasDatabase : RoomDatabase() {
@@ -62,6 +59,39 @@ abstract class AtlasDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v3 (1.2.0, automação): fila de revisão de lançamentos
+         * automáticos e contas recorrentes com lançamento automático.
+         * Só adiciona colunas com default — nenhum dado é apagado.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `transactions` ADD COLUMN `reviewed` " +
+                        "INTEGER NOT NULL DEFAULT 1"
+                )
+                db.execSQL(
+                    "ALTER TABLE `bills` ADD COLUMN `category` " +
+                        "TEXT NOT NULL DEFAULT 'Outros'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `bills` ADD COLUMN `autoLaunch` " +
+                        "INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `bills` ADD COLUMN `lastLaunchedMonth` TEXT"
+                )
+                db.execSQL(
+                    "ALTER TABLE `bills` ADD COLUMN `kind` " +
+                        "TEXT NOT NULL DEFAULT 'EXPENSE'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `bills` ADD COLUMN `fromSpreadsheet` " +
+                        "INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AtlasDatabase? = null
 
@@ -72,30 +102,32 @@ abstract class AtlasDatabase : RoomDatabase() {
                     AtlasDatabase::class.java,
                     "atlas_finance.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)
-                            // Seed default categories
-                            CoroutineScope(Dispatchers.IO).launch {
-                                INSTANCE?.let { database ->
-                                    val catDao = database.categoryDao()
-                                    val defaults = listOf(
-                                        CategoryEntity(name = "Salário", type = "INCOME", icon = "work", colorHex = "#00E676"),
-                                        CategoryEntity(name = "Freelance", type = "INCOME", icon = "code", colorHex = "#69F0AE"),
-                                        CategoryEntity(name = "Investimentos", type = "INCOME", icon = "trending_up", colorHex = "#00C853"),
-                                        CategoryEntity(name = "Alimentação", type = "EXPENSE", icon = "restaurant", colorHex = "#FF5252"),
-                                        CategoryEntity(name = "Transporte", type = "EXPENSE", icon = "directions_car", colorHex = "#FF9800"),
-                                        CategoryEntity(name = "Moradia", type = "EXPENSE", icon = "home", colorHex = "#FFC107"),
-                                        CategoryEntity(name = "Lazer", type = "EXPENSE", icon = "sports_esports", colorHex = "#E040FB"),
-                                        CategoryEntity(name = "Saúde", type = "EXPENSE", icon = "local_hospital", colorHex = "#F44336"),
-                                        CategoryEntity(name = "Educação", type = "EXPENSE", icon = "school", colorHex = "#2196F3"),
-                                        CategoryEntity(name = "Compras", type = "EXPENSE", icon = "shopping_bag", colorHex = "#9C27B0"),
-                                        CategoryEntity(name = "Assinaturas", type = "EXPENSE", icon = "subscriptions", colorHex = "#00BCD4"),
-                                        CategoryEntity(name = "Outros", type = "EXPENSE", icon = "more_horiz", colorHex = "#9E9E9E")
-                                    )
-                                    defaults.forEach { catDao.insert(it) }
-                                }
+                            // Seed síncrono: coroutine solta podia morrer
+                            // com o processo e o app ficava sem categorias.
+                            val defaults = listOf(
+                                Triple("Salário", "INCOME", "#00E676"),
+                                Triple("Freelance", "INCOME", "#69F0AE"),
+                                Triple("Investimentos", "INCOME", "#00C853"),
+                                Triple("Alimentação", "EXPENSE", "#FF5252"),
+                                Triple("Transporte", "EXPENSE", "#FF9800"),
+                                Triple("Moradia", "EXPENSE", "#FFC107"),
+                                Triple("Lazer", "EXPENSE", "#E040FB"),
+                                Triple("Saúde", "EXPENSE", "#F44336"),
+                                Triple("Educação", "EXPENSE", "#2196F3"),
+                                Triple("Compras", "EXPENSE", "#9C27B0"),
+                                Triple("Assinaturas", "EXPENSE", "#00BCD4"),
+                                Triple("Outros", "EXPENSE", "#9E9E9E")
+                            )
+                            defaults.forEach { (name, type, color) ->
+                                db.execSQL(
+                                    "INSERT INTO categories (name, type, icon, colorHex) " +
+                                        "VALUES (?, ?, 'category', ?)",
+                                    arrayOf(name, type, color)
+                                )
                             }
                         }
                     })

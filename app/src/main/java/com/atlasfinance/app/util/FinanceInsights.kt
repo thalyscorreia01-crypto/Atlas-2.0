@@ -82,9 +82,9 @@ object FinanceInsights {
         totalBalance: Double,
         now: Long = System.currentTimeMillis()
     ): Double {
-        val income = monthIncome(transactions, now)
-        val expense = monthExpense(transactions, now)
-        val remaining = if (income > 0) income - expense else totalBalance
+        // Base é o saldo total (já inclui receitas/despesas do mês):
+        // usar só o mês criava descontinuidade ao entrar qualquer receita.
+        val remaining = totalBalance
         val daysLeft = max(1, daysInMonth(now) - dayOfMonth(now) + 1)
         return remaining / daysLeft
     }
@@ -102,15 +102,16 @@ object FinanceInsights {
         totalBalance: Double,
         now: Long = System.currentTimeMillis()
     ): MonthForecast {
-        val expense = monthExpense(transactions, now)
-        val income = monthIncome(transactions, now)
+        // Só o que já aconteceu entra no ritmo (lançamento futuro não).
+        val past = transactions.filter { it.date <= now }
+        val expense = monthExpense(past, now)
         val elapsed = max(1, dayOfMonth(now))
         val pace = expense / elapsed
         val projectedExpense = pace * daysInMonth(now)
         // Saldo projetado: saldo atual menos o gasto que ainda vem no ritmo.
         val remainingExpense = max(0.0, projectedExpense - expense)
         val projectedBalance = totalBalance - remainingExpense
-        val negative = if (income > 0) projectedExpense > income else projectedBalance < 0
+        val negative = projectedBalance < 0
         return MonthForecast(projectedExpense, projectedBalance, pace, negative)
     }
 
@@ -133,8 +134,10 @@ object FinanceInsights {
     ): List<UnusualSpending> {
         val expenses = transactions.filter { it.type == "EXPENSE" }
         val currentStart = startOfMonth(now)
-        val current = expenses.filter { it.date >= currentStart }
-            .groupBy { it.category }
+        val currentEnd = addMonths(currentStart, 1)
+        val current = expenses
+            .filter { it.date in currentStart until currentEnd && it.date <= now }
+            .groupBy { normalizeText(it.category) }
             .mapValues { (_, txs) -> txs.sumOf { it.amount } }
         val result = mutableListOf<UnusualSpending>()
         for ((category, currentTotal) in current) {
@@ -145,17 +148,25 @@ object FinanceInsights {
                 val start = addMonths(currentStart, -m)
                 val end = addMonths(start, 1)
                 val total = expenses
-                    .filter { it.category == category && it.date in start until end }
+                    .filter {
+                        normalizeText(it.category) == category &&
+                            it.date in start until end
+                    }
                     .sumOf { it.amount }
                 if (total > 0) monthsWithData++
                 previousTotal += total
             }
             if (monthsWithData == 0) continue
-            val average = previousTotal / 3.0
+            val average = previousTotal / monthsWithData
             if (average < 50.0) continue
             val ratio = currentTotal / average
             if (ratio >= thresholdRatio) {
-                result.add(UnusualSpending(category, currentTotal, average, ratio))
+                result.add(
+                    UnusualSpending(
+                        category.replaceFirstChar { it.uppercase() },
+                        currentTotal, average, ratio
+                    )
+                )
             }
         }
         return result.sortedByDescending { it.ratio }
@@ -174,18 +185,25 @@ object FinanceInsights {
      * parecido (até 10% de diferença) repetidas em meses diferentes,
      * ou categoria "Assinaturas".
      */
-    fun detectSubscriptions(transactions: List<TransactionEntity>): List<Subscription> {
+    fun detectSubscriptions(
+        transactions: List<TransactionEntity>,
+        now: Long = System.currentTimeMillis()
+    ): List<Subscription> {
         val expenses = transactions.filter { it.type == "EXPENSE" }
         val groups = expenses.groupBy { normalizeText(it.description) }
         val result = mutableListOf<Subscription>()
         for ((_, txs) in groups) {
             if (txs.isEmpty()) continue
             val months = txs.map { startOfMonth(it.date) }.toSet()
-            val amounts = txs.map { it.amount }
-            val avg = amounts.average()
-            val similarAmounts = avg > 0 && amounts.all { kotlin.math.abs(it - avg) <= avg * 0.10 }
-            val isSubscriptionCategory = txs.any { it.category.equals("Assinaturas", ignoreCase = true) }
-            if ((months.size >= 2 && similarAmounts) || (isSubscriptionCategory && txs.size >= 1)) {
+            val amounts = txs.map { it.amount }.sorted()
+            val median = amounts[amounts.size / 2]
+            // Cluster por valor: um reajuste/outlier não derruba a detecção.
+            val similarCount = amounts.count {
+                median > 0 && kotlin.math.abs(it - median) <= median * 0.15
+            }
+            val lastDate = txs.maxOf { it.date }
+            val recent = now - lastDate <= 45 * DAY_MS
+            if (months.size >= 2 && similarCount >= 2 && recent) {
                 val last = txs.maxByOrNull { it.date } ?: continue
                 result.add(
                     Subscription(
@@ -213,8 +231,13 @@ object FinanceInsights {
     /** Previsão da meta: quanto guardar por semana e ritmo atual. */
     fun goalForecast(goal: GoalEntity, now: Long = System.currentTimeMillis()): GoalForecast {
         val remaining = max(0.0, goal.targetAmount - goal.currentAmount)
-        val weeksElapsed = max(1.0, (now - goal.createdAt).toDouble() / (7 * DAY_MS))
-        val pace = goal.currentAmount / weeksElapsed
+        val elapsedWeeks = (now - goal.createdAt).toDouble() / (7 * DAY_MS)
+        // Meta recém-criada já com aporte não tem ritmo medido ainda.
+        val pace = if (elapsedWeeks >= 1.0) {
+            goal.currentAmount / elapsedWeeks
+        } else {
+            0.0
+        }
         val deadline = goal.deadline
         if (deadline == null || deadline <= now) {
             return GoalForecast(remaining, null, null, null, pace, null)
@@ -228,7 +251,7 @@ object FinanceInsights {
             perWeek = perWeek,
             perMonth = remaining / monthsLeft,
             pacePerWeek = pace,
-            onTrack = remaining <= 0 || pace >= perWeek
+            onTrack = remaining <= 0 || (elapsedWeeks >= 1.0 && pace >= perWeek)
         )
     }
 
@@ -250,17 +273,24 @@ object FinanceInsights {
         transactions: List<TransactionEntity>,
         now: Long = System.currentTimeMillis()
     ): ChallengeProgress {
+        val totalDays = max(1, challenge.days)
         val start = startOfDay(challenge.startDate)
-        val end = start + challenge.days * DAY_MS
-        val elapsed = min(
-            challenge.days,
-            max(0, ((startOfDay(now) - start) / DAY_MS).toInt() + 1)
-        )
+        val endCal = Calendar.getInstance().apply {
+            timeInMillis = start
+            add(Calendar.DAY_OF_YEAR, totalDays)
+        }
+        val end = endCal.timeInMillis
+        val elapsedCal = Calendar.getInstance().apply { timeInMillis = start }
+        var elapsed = 0
+        while (elapsed < totalDays && elapsedCal.timeInMillis <= startOfDay(now)) {
+            elapsed++
+            elapsedCal.add(Calendar.DAY_OF_YEAR, 1)
+        }
         val broken = transactions
             .filter {
                 it.type == "EXPENSE" &&
                     it.category.equals(challenge.category, ignoreCase = true) &&
-                    it.date in start until min(end, now + DAY_MS)
+                    it.date in start until end && it.date <= now
             }
             .map { startOfDay(it.date) }
             .toSet()
@@ -268,7 +298,7 @@ object FinanceInsights {
         val finished = now >= end
         return ChallengeProgress(
             daysElapsed = elapsed,
-            daysTotal = challenge.days,
+            daysTotal = totalDays,
             brokenDays = broken,
             cleanDays = max(0, elapsed - broken),
             finished = finished,
@@ -281,7 +311,7 @@ object FinanceInsights {
     data class CostPerUse(val perUse: Double, val perMonth: Double, val usesPerYear: Double)
 
     fun costPerUse(price: Double, usesPerWeek: Double): CostPerUse? {
-        if (price <= 0 || usesPerWeek <= 0) return null
+        if (!price.isFinite() || !usesPerWeek.isFinite() || price <= 0 || usesPerWeek <= 0) return null
         val usesPerYear = usesPerWeek * 52
         return CostPerUse(
             perUse = price / usesPerYear,
@@ -304,9 +334,11 @@ object FinanceInsights {
         installments: Int,
         monthlyInterestPercent: Double = 0.0
     ): InstallmentComparison? {
-        if (price <= 0 || installments <= 0) return null
+        if (!price.isFinite() || !cashDiscountPercent.isFinite() ||
+            !monthlyInterestPercent.isFinite() || price <= 0 || installments <= 0
+        ) return null
         val cashTotal = price * (1 - cashDiscountPercent.coerceIn(0.0, 100.0) / 100.0)
-        val rate = monthlyInterestPercent / 100.0
+        val rate = monthlyInterestPercent.coerceAtLeast(0.0) / 100.0
         val installmentValue = if (rate <= 0) {
             price / installments
         } else {
@@ -324,7 +356,9 @@ object FinanceInsights {
 
     /** Simulador "e se": guardar [monthly] por mês com rendimento mensal %. */
     fun simulateSavings(monthly: Double, months: Int, monthlyYieldPercent: Double): Double {
-        if (monthly <= 0 || months <= 0) return 0.0
+        if (!monthly.isFinite() || !monthlyYieldPercent.isFinite() ||
+            monthly <= 0 || months <= 0
+        ) return 0.0
         val rate = monthlyYieldPercent / 100.0
         var total = 0.0
         repeat(months) {
@@ -349,7 +383,7 @@ object FinanceInsights {
         ),
         "Transporte" to listOf(
             "uber", "onibus", "gasolina", "combustivel", "transporte",
-            "passagem", "moto", "carro", "99"
+            "passagem", "moto", "carro"
         ),
         "Moradia" to listOf("aluguel", "luz", "agua", "internet", "condominio", "energia"),
         "Saúde" to listOf("farmacia", "remedio", "medico", "dentista", "exame"),
@@ -361,9 +395,28 @@ object FinanceInsights {
         "Freelance" to listOf("freela", "freelance", "bico")
     )
 
+    /** Categoria por palavras-chave conhecidas, ou null sem pista. */
+    fun categoryForKeywords(text: String, type: String): String? {
+        val normalized = normalizeText(text)
+        val incomeCategories = setOf("Salário", "Freelance")
+        return categoryKeywords.firstOrNull { (category, words) ->
+            (if (type == "INCOME") category in incomeCategories
+             else category !in incomeCategories) &&
+                words.any { containsWord(normalized, it) }
+        }?.first
+    }
+
     private val incomeWords = listOf(
-        "recebi", "ganhei", "entrou", "salario", "freela", "freelance", "vendi"
+        "recebi", "ganhei", "entrou", "freela", "freelance", "vendi"
     )
+
+    private val expenseWords = listOf(
+        "gastei", "paguei", "comprei", "saiu", "debitou"
+    )
+
+    /** Palavra inteira no texto normalizado (sem casar substring). */
+    private fun containsWord(normalized: String, word: String): Boolean =
+        Regex("\\b" + Regex.escape(word) + "\\b").containsMatchIn(normalized)
 
     /**
      * Interpreta frases como "gastei 30 no mercado", "paguei 45,90 de
@@ -373,9 +426,11 @@ object FinanceInsights {
         val normalized = normalizeText(phrase)
         val amount = extractSpokenAmount(normalized) ?: return null
         if (amount <= 0) return null
-        val isIncome = incomeWords.any { normalized.contains(it) }
+        val hasExpenseVerb = expenseWords.any { containsWord(normalized, it) }
+        val isIncome = !hasExpenseVerb &&
+            incomeWords.any { containsWord(normalized, it) }
         val category = categoryKeywords.firstOrNull { (_, words) ->
-            words.any { normalized.contains(it) }
+            words.any { containsWord(normalized, it) }
         }?.first ?: if (isIncome) "Salário" else "Outros"
         val description = phrase.trim().replaceFirstChar { it.uppercase() }
         return VoiceEntry(

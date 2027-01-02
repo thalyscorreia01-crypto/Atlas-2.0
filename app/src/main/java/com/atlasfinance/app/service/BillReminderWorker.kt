@@ -18,6 +18,7 @@ import androidx.work.WorkerParameters
 import com.atlasfinance.app.AtlasApplication
 import com.atlasfinance.app.MainActivity
 import com.atlasfinance.app.R
+import com.atlasfinance.app.util.Automation
 import com.atlasfinance.app.util.FinanceInsights
 import com.atlasfinance.app.util.Money
 import kotlinx.coroutines.flow.first
@@ -25,10 +26,14 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 /**
- * Lembrete local de fatura e contas: roda 1x por dia (WorkManager) e
- * avisa 2 dias antes do vencimento do cartão (com o valor da fatura)
- * e das contas recorrentes cadastradas. Também avisa gasto incomum
- * por categoria, no máximo uma vez por categoria por mês.
+ * Motor de automação diária do Atlas (WorkManager, 1x por dia):
+ * - lança sozinho as contas recorrentes marcadas como automáticas;
+ * - lembra fatura/contas 2 dias antes e no dia do vencimento;
+ * - alertas proativos: orçamento perto de estourar/estourado,
+ *   fechamento do cartão amanhã e gasto incomum (1x por mês/categoria);
+ * - gera o relatório semanal sozinho a cada 7 dias e avisa;
+ * - no dia 1º, fecha o mês anterior com resumo comparativo.
+ * Cada bloco roda isolado: falha em um não bloqueia os outros.
  */
 class BillReminderWorker(
     context: Context,
@@ -37,54 +42,128 @@ class BillReminderWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? AtlasApplication ?: return Result.success()
+        val now = System.currentTimeMillis()
+        val prefs = applicationContext.getSharedPreferences("atlas_alerts", Context.MODE_PRIVATE)
+        val monthKey = Automation.monthKey(now)
+
+        val canNotify = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(
+                applicationContext,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+
+        fun oncePerMonth(key: String): Boolean {
+            if (!canNotify) return false
+            val fullKey = "${key}_$monthKey"
+            if (prefs.getBoolean(fullKey, false)) return false
+            prefs.edit().putBoolean(fullKey, true).apply()
+            return true
+        }
+
         val remindersEnabled = runCatching {
             app.settingsRepository.billRemindersEnabled.first()
         }.getOrDefault(true)
-        if (!remindersEnabled) return Result.success()
+        val proactiveEnabled = runCatching {
+            app.settingsRepository.proactiveAlertsEnabled.first()
+        }.getOrDefault(true)
 
-        val now = System.currentTimeMillis()
-        val targetDay = dayOfMonthPlusDays(now, 2)
-        val todayDay = FinanceInsights.dayOfMonth(now)
-
+        // 1) Contas recorrentes automáticas: lança no dia, sem digitar.
         runCatching {
+            val bills = app.financeRepository.getAllBills().first()
+            Automation.billsDueForAutoLaunch(bills, now).forEach { bill ->
+                val launched = app.financeRepository.launchBillForMonth(bill, monthKey)
+                if (!launched) return@forEach
+                notify(
+                    id = 6000 + bill.id.toInt(),
+                    title = if (bill.kind == "INCOME") {
+                        "Receita lançada automaticamente"
+                    } else {
+                        "Conta lançada automaticamente"
+                    },
+                    text = "${bill.name}: ${Money.formatBrl(bill.amount)} " +
+                        "lançado em ${bill.category}. Confirme na tela inicial."
+                )
+            }
+        }
+
+        // 2) Lembretes de fatura e contas (2 dias antes e no dia).
+        if (remindersEnabled) runCatching {
+            val inTwoDays = now + 2 * FinanceInsights.DAY_MS
             val cards = app.financeRepository.getAllCards().first()
-            cards.filter { it.dueDay == targetDay && it.currentInvoice > 0 }
-                .forEach { card ->
-                    notify(
+            cards.filter { it.currentInvoice > 0 }.forEach { card ->
+                when {
+                    matchesDay(card.dueDay, inTwoDays) -> notify(
                         id = 1000 + card.id.toInt(),
                         title = "Fatura vence em 2 dias",
                         text = "Cartão ${card.name}: fatura de " +
                             "${Money.formatBrl(card.currentInvoice)} vence dia ${card.dueDay}."
                     )
-                }
-            cards.filter { it.dueDay == todayDay && it.currentInvoice > 0 }
-                .forEach { card ->
-                    notify(
+                    matchesDay(card.dueDay, now) -> notify(
                         id = 2000 + card.id.toInt(),
                         title = "Fatura vence hoje",
                         text = "Cartão ${card.name}: fatura de " +
                             "${Money.formatBrl(card.currentInvoice)} vence hoje."
                     )
                 }
-
-            val bills = app.financeRepository.getAllBills().first()
-            bills.filter { it.dueDay == targetDay }.forEach { bill ->
-                notify(
-                    id = 3000 + bill.id.toInt(),
-                    title = "Conta vence em 2 dias",
-                    text = "${bill.name}: ${Money.formatBrl(bill.amount)} vence dia ${bill.dueDay}."
-                )
+                // Fechamento amanhã: última chance de segurar o cartão.
+                if (proactiveEnabled &&
+                    matchesDay(card.closingDay, now + FinanceInsights.DAY_MS) &&
+                    oncePerMonth("closing_${card.id}")
+                ) {
+                    notify(
+                        id = 7000 + card.id.toInt(),
+                        title = "Cartão ${card.name} fecha amanhã",
+                        text = "Fatura atual: ${Money.formatBrl(card.currentInvoice)}. " +
+                            "Compras de hoje ainda entram nesta fatura."
+                    )
+                }
             }
 
-            // Gasto incomum: avisa uma vez por categoria/mês.
+            val bills = app.financeRepository.getAllBills().first()
+            bills.filter { it.kind != "INCOME" && matchesDay(it.dueDay, inTwoDays) }
+                .forEach { bill ->
+                    notify(
+                        id = 3000 + bill.id.toInt(),
+                        title = "Conta vence em 2 dias",
+                        text = "${bill.name}: ${Money.formatBrl(bill.amount)} vence dia ${bill.dueDay}." +
+                            if (bill.autoLaunch) " Será lançada automaticamente." else ""
+                    )
+                }
+        }
+
+        // 3) Alertas proativos: orçamento e gasto incomum.
+        if (proactiveEnabled) runCatching {
             val transactions = app.financeRepository.getAllTransactions().first()
-            val unusual = FinanceInsights.unusualSpending(transactions, now)
-            val prefs = applicationContext.getSharedPreferences("atlas_alerts", Context.MODE_PRIVATE)
-            val monthKey = FinanceInsights.startOfMonth(now).toString()
-            unusual.forEach { item ->
-                val key = "unusual_${item.category}_$monthKey"
-                if (!prefs.getBoolean(key, false)) {
-                    prefs.edit().putBoolean(key, true).apply()
+            val monthExpenses = FinanceInsights.monthTransactions(transactions, now)
+                .filter { it.type == "EXPENSE" }
+                .groupBy { it.category }
+                .mapValues { (_, txs) -> txs.sumOf { it.amount } }
+            app.financeRepository.getAllBudgets().first()
+                .filter { it.monthlyLimit > 0 }
+                .forEach { budget ->
+                    val spent = monthExpenses[budget.category] ?: 0.0
+                    val ratio = spent / budget.monthlyLimit
+                    when {
+                        ratio >= 1.0 && oncePerMonth("budget_over_${budget.category}") ->
+                            notify(
+                                id = 8000 + budget.category.hashCode().mod(400),
+                                title = "Orçamento de ${budget.category} estourado",
+                                text = "Você gastou ${Money.formatBrl(spent)} de " +
+                                    "${Money.formatBrl(budget.monthlyLimit)} este mês."
+                            )
+                        ratio >= 0.8 && oncePerMonth("budget_near_${budget.category}") ->
+                            notify(
+                                id = 8400 + budget.category.hashCode().mod(400),
+                                title = "Orçamento de ${budget.category} quase no limite",
+                                text = "Já foram ${Money.formatBrl(spent)} de " +
+                                    "${Money.formatBrl(budget.monthlyLimit)} " +
+                                    "(${"%.0f".format(ratio * 100)}%)."
+                            )
+                    }
+                }
+
+            FinanceInsights.unusualSpending(transactions, now).forEach { item ->
+                if (oncePerMonth("unusual_${item.category}")) {
                     notify(
                         id = 4000 + item.category.hashCode().mod(500),
                         title = "Gasto incomum em ${item.category}",
@@ -96,14 +175,76 @@ class BillReminderWorker(
                 }
             }
         }
+
+        // 4) Relatório semanal automático (a cada 7 dias).
+        runCatching {
+            val enabled = app.settingsRepository.autoWeeklyReportEnabled.first()
+            val lastAt = app.settingsRepository.weeklyReportAt.first()
+            if (enabled && now - lastAt >= 7 * FinanceInsights.DAY_MS) {
+                val transactions = app.financeRepository.getAllTransactions().first()
+                if (transactions.isNotEmpty()) {
+                    val balance = app.financeRepository.getBalance().first()
+                    app.settingsRepository.setWeeklyReport(
+                        Automation.weeklySummary(transactions, balance, now)
+                    )
+                    notify(
+                        id = 9000,
+                        title = "Seu relatório da semana está pronto",
+                        text = "O Atlas resumiu seus últimos 7 dias. " +
+                            "Abra a aba Ferramentas para ver."
+                    )
+                }
+            }
+        }
+
+        // 5) Fechamento automático do mês anterior (dia 1º em diante,
+        //    uma vez por mês, mesmo se o aparelho estava desligado).
+        runCatching {
+            val enabled = app.settingsRepository.monthCloseEnabled.first()
+            val lastClosed = app.settingsRepository.monthCloseMonth.first()
+            val prevMonthKey = Automation.monthKey(
+                FinanceInsights.addMonths(FinanceInsights.startOfMonth(now), -1)
+            )
+            if (enabled && lastClosed != prevMonthKey) {
+                val transactions = app.financeRepository.getAllTransactions().first()
+                val prevStart = FinanceInsights.addMonths(
+                    FinanceInsights.startOfMonth(now), -1
+                )
+                val hasPrevMonthData = transactions.any {
+                    it.date in prevStart until FinanceInsights.startOfMonth(now)
+                }
+                if (hasPrevMonthData) {
+                    app.settingsRepository.setMonthCloseSummary(
+                        prevMonthKey,
+                        Automation.previousMonthSummary(transactions, now)
+                    )
+                    notify(
+                        id = 9100,
+                        title = "Fechamento do mês pronto",
+                        text = "O Atlas fechou o mês passado com comparativo. " +
+                            "Veja na tela inicial."
+                    )
+                } else {
+                    // Sem dados do mês anterior: marca como fechado para
+                    // não tentar de novo todo dia.
+                    app.settingsRepository.setMonthCloseSummary(prevMonthKey, "")
+                }
+            }
+        }
+
         return Result.success()
     }
 
-    private fun dayOfMonthPlusDays(now: Long, days: Int): Int {
-        val c = Calendar.getInstance()
-        c.timeInMillis = now
-        c.add(Calendar.DAY_OF_MONTH, days)
-        return c.get(Calendar.DAY_OF_MONTH)
+    /**
+     * O dia [dueDay] cai na data de [millis]? Meses curtos: vencimento
+     * dia 31 em fevereiro conta como último dia do mês.
+     */
+    private fun matchesDay(dueDay: Int, millis: Long): Boolean {
+        val effective = minOf(
+            dueDay.coerceIn(1, 31),
+            FinanceInsights.daysInMonth(millis)
+        )
+        return FinanceInsights.dayOfMonth(millis) == effective
     }
 
     private fun notify(id: Int, title: String, text: String) {
@@ -151,7 +292,19 @@ class BillReminderWorker(
 
 object ReminderScheduler {
     fun schedule(context: Context) {
+        // Ancora na manhã seguinte (~8h): "vence hoje" às 23h não ajuda.
+        val now = Calendar.getInstance()
+        val nextMorning = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 8)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            if (timeInMillis <= now.timeInMillis) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        val initialDelay = nextMorning.timeInMillis - now.timeInMillis
         val request = PeriodicWorkRequestBuilder<BillReminderWorker>(1, TimeUnit.DAYS)
+            .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             "atlas_bill_reminders",

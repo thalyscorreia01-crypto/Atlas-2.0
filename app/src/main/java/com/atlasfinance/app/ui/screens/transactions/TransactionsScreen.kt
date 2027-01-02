@@ -1,6 +1,7 @@
 package com.atlasfinance.app.ui.screens.transactions
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlasfinance.app.data.local.entity.TransactionEntity
 import com.atlasfinance.app.ui.theme.*
+import com.atlasfinance.app.util.Automation
 import com.atlasfinance.app.util.Money
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -32,13 +34,16 @@ fun TransactionsScreen(
     val transactions by viewModel.transactions.collectAsState()
     val categories by viewModel.categories.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var filterType by remember { mutableStateOf("ALL") }
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
     val dateFormat = remember { SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR")) }
 
+    val pendingCount = transactions.count { !it.reviewed }
     val filtered = when (filterType) {
         "INCOME" -> transactions.filter { it.type == "INCOME" }
         "EXPENSE" -> transactions.filter { it.type == "EXPENSE" }
+        "PENDING" -> transactions.filter { !it.reviewed }
         else -> transactions
     }
 
@@ -100,6 +105,19 @@ fun TransactionsScreen(
                 )
             }
 
+            if (pendingCount > 0) {
+                FilterChip(
+                    selected = filterType == "PENDING",
+                    onClick = { filterType = "PENDING" },
+                    label = { Text("Para confirmar ($pendingCount)") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = AtlasOrange.copy(0.2f),
+                        selectedLabelColor = AtlasOrange
+                    ),
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 80.dp)
@@ -109,7 +127,9 @@ fun TransactionsScreen(
                         tx = tx,
                         currency = currency,
                         dateFormat = dateFormat,
-                        onDelete = { viewModel.deleteTransaction(tx) }
+                        onDelete = { viewModel.deleteTransaction(tx) },
+                        onClick = { editingTx = tx },
+                        onConfirm = { viewModel.confirmTransaction(tx) }
                     )
                 }
             }
@@ -118,11 +138,27 @@ fun TransactionsScreen(
 
     if (showAddDialog) {
         AddTransactionDialog(
-            categories = categories.map { it.name },
+            categories = categories,
+            history = transactions,
             onDismiss = { showAddDialog = false },
             onConfirm = { type, amount, desc, category ->
                 viewModel.addTransaction(type, amount, desc, category)
                 showAddDialog = false
+            }
+        )
+    }
+
+    editingTx?.let { tx ->
+        AddTransactionDialog(
+            categories = categories,
+            history = transactions,
+            initial = tx,
+            onDismiss = { editingTx = null },
+            onConfirm = { type, amount, desc, category ->
+                viewModel.updateTransaction(
+                    tx.copy(type = type, amount = amount, description = desc, category = category)
+                )
+                editingTx = null
             }
         )
     }
@@ -133,11 +169,15 @@ private fun TransactionCard(
     tx: TransactionEntity,
     currency: NumberFormat,
     dateFormat: SimpleDateFormat,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onClick: () -> Unit = {},
+    onConfirm: () -> Unit = {}
 ) {
     val isIncome = tx.type == "INCOME"
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = AtlasCard)
     ) {
@@ -166,7 +206,8 @@ private fun TransactionCard(
                 Text(tx.description, style = MaterialTheme.typography.bodyMedium, color = AtlasTextPrimary, maxLines = 1)
                 Text(
                     "${tx.category} • ${dateFormat.format(Date(tx.date))}" +
-                            if (tx.isFromNotification) " • Auto" else "",
+                            (if (tx.isFromNotification) " • Auto" else "") +
+                            if (!tx.reviewed) " • confirmar" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = AtlasTextSecondary
                 )
@@ -178,6 +219,11 @@ private fun TransactionCard(
                     color = if (isIncome) AtlasGreen else AtlasRed,
                     fontWeight = FontWeight.SemiBold
                 )
+                if (!tx.reviewed) {
+                    IconButton(onClick = onConfirm, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.CheckCircle, "Confirmar", tint = AtlasGreen, modifier = Modifier.size(18.dp))
+                    }
+                }
                 IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.Delete, null, tint = AtlasTextTertiary, modifier = Modifier.size(16.dp))
                 }
@@ -189,20 +235,58 @@ private fun TransactionCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddTransactionDialog(
-    categories: List<String>,
+    categories: List<com.atlasfinance.app.data.local.entity.CategoryEntity>,
+    history: List<TransactionEntity> = emptyList(),
+    initial: TransactionEntity? = null,
     onDismiss: () -> Unit,
     onConfirm: (type: String, amount: Double, description: String, category: String) -> Unit
 ) {
-    var type by remember { mutableStateOf("EXPENSE") }
-    var amountText by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(categories.firstOrNull() ?: "Outros") }
+    var type by remember { mutableStateOf(initial?.type ?: "EXPENSE") }
+    var amountText by remember {
+        mutableStateOf(
+            initial?.let { "%.2f".format(java.util.Locale.US, it.amount).replace(".", ",") }
+                ?: ""
+        )
+    }
+    var description by remember {
+        mutableStateOf(initial?.description?.removePrefix("[Auto] ") ?: "")
+    }
+    val typeCategories = categories.filter { it.type == type }.map { it.name }
+        .ifEmpty { listOf("Outros") }
+    var category by remember {
+        mutableStateOf(
+            initial?.category
+                ?: categories.firstOrNull { it.type == "EXPENSE" }?.name
+                ?: "Outros"
+        )
+    }
+    // Trocar Receita/Despesa reseta para uma categoria daquele tipo.
+    LaunchedEffect(type) {
+        if (initial == null && category !in typeCategories) {
+            category = typeCategories.first()
+        }
+    }
+    var categoryTouched by remember { mutableStateOf(initial != null) }
     var expanded by remember { mutableStateOf(false) }
+
+    // Preenchimento inteligente: aprende com o histórico enquanto digita.
+    val suggestion = remember(description, type) {
+        if (description.length >= 3) {
+            Automation.suggestCategory(description, type, history)
+        } else {
+            null
+        }
+    }
+    LaunchedEffect(suggestion) {
+        if (!categoryTouched && suggestion != null) {
+            category = suggestion.category
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = AtlasCard,
-        title = { Text("Nova movimentação", color = AtlasTextPrimary) },
+        title = { Text(if (initial == null) "Nova movimentação" else "Editar movimentação", color = AtlasTextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -240,6 +324,29 @@ private fun AddTransactionDialog(
                     singleLine = true,
                     colors = textFieldColors()
                 )
+                if (suggestion != null && initial == null) {
+                    Text(
+                        "Sugestão do Atlas: ${suggestion.category}" +
+                            (suggestion.typicalAmount?.let {
+                                " • valor típico ${Money.formatBrl(it)}"
+                            } ?: "") +
+                            if (suggestion.learned) " (aprendido do seu histórico)" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasCyan
+                    )
+                    if (suggestion.typicalAmount != null && amountText.isBlank()) {
+                        TextButton(onClick = {
+                            amountText = "%.2f".format(
+                                java.util.Locale.US, suggestion.typicalAmount
+                            ).replace(".", ",")
+                        }) {
+                            Text(
+                                "Usar valor típico ${Money.formatBrl(suggestion.typicalAmount)}",
+                                color = AtlasGreen
+                            )
+                        }
+                    }
+                }
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
                         value = category,
@@ -251,11 +358,12 @@ private fun AddTransactionDialog(
                         colors = textFieldColors()
                     )
                     ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        categories.forEach { cat ->
+                        typeCategories.forEach { cat ->
                             DropdownMenuItem(
                                 text = { Text(cat) },
                                 onClick = {
                                     category = cat
+                                    categoryTouched = true
                                     expanded = false
                                 }
                             )

@@ -43,22 +43,22 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
             ) { key, url, model ->
                 Triple(key, url, model)
             }.collect { (key, url, model) ->
-                if (key.isNotBlank()) {
-                    aiService.configure(url, key, model)
-                }
+                aiService.configure(url, key, model)
             }
         }
     }
 
     fun sendMessage(text: String) {
+        if (text.isBlank() || _isLoading.value) return
         viewModelScope.launch {
             _error.value = null
             _isLoading.value = true
-
-            // Save user message
-            chatDao.insert(ChatMessageEntity(role = "user", content = text))
-
             try {
+                // Histórico ANTES de inserir: senão a mensagem vai duplicada.
+                val history = _messages.value.map {
+                    ChatMessageDto(it.role, it.content)
+                }
+                chatDao.insert(ChatMessageEntity(role = "user", content = text))
                 // Build financial context
                 val balance = financeRepo.getBalance().first()
                 val income = financeRepo.getTotalIncome().first()
@@ -71,8 +71,6 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                 val context = AiService.buildFinancialContext(
                     balance, income, expense, transactions, debts, cards, goals
                 )
-
-                val history = _messages.value.map { ChatMessageDto(it.role, it.content) }
 
                 val result = aiService.sendMessage(text, history, context)
 

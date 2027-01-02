@@ -6,6 +6,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.atlasfinance.app.AtlasApplication
 import com.atlasfinance.app.data.local.entity.TransactionEntity
+import com.atlasfinance.app.util.Automation
 import com.atlasfinance.app.util.Money
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,26 +58,31 @@ class AtlasNotificationListener : NotificationListenerService() {
         // outro app é ignorada, mesmo que mencione dinheiro.
         if (packageName !in BANK_PACKAGES) return
 
+        // Resumo de grupo duplicaria as notificações filhas.
+        if ((sbn.notification?.flags ?: 0) and Notification.FLAG_GROUP_SUMMARY != 0) return
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: ""
-        val fullText = "$title $text $bigText"
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.joinToString(" ") { it.toString() } ?: ""
+        val fullText = "$title $text $bigText $textLines"
         val normalized = normalize(fullText)
 
         val kind = classify(normalized) ?: return
         val amount = Money.extractBrl(fullText) ?: extractAmountFallback(normalized) ?: return
         if (amount <= 0.0) return
 
-        val description = title.ifBlank { text }.trim().take(120)
-            .ifBlank { kind.category }
-        val dedupKey = "${kind.name}|$amount|${normalize(description)}"
-        val now = System.currentTimeMillis()
+        // Descrição com loja/remetente (fica no texto, não no título).
+        val description = listOf(title, text, bigText)
+            .firstOrNull { it.isNotBlank() }?.trim()?.take(120)
+            ?.ifBlank { kind.category } ?: kind.category
+        val dedupKey = "${kind.name}|$amount|${normalize(fullText).take(160)}"
+        val now = if (sbn.postTime > 0) sbn.postTime else System.currentTimeMillis()
 
         synchronized(recentKeys) {
             recentKeys.entries.removeAll { now - it.value > DEDUP_WINDOW_MS }
             if (recentKeys.containsKey(dedupKey)) return
-            recentKeys[dedupKey] = now
         }
 
         scope.launch {
@@ -85,6 +91,10 @@ class AtlasNotificationListener : NotificationListenerService() {
                 // Respeita o interruptor do usuário dentro do app.
                 val enabled = app.settingsRepository.notificationMonitoringEnabled.first()
                 if (!enabled) return@launch
+                synchronized(recentKeys) {
+                    if (recentKeys.containsKey(dedupKey)) return@launch
+                    recentKeys[dedupKey] = now
+                }
 
                 // Segunda camada de dedup: mesmo lançamento automático
                 // já gravado nos últimos minutos (ex.: serviço reiniciou).
@@ -96,14 +106,37 @@ class AtlasNotificationListener : NotificationListenerService() {
                 )
                 if (duplicate) return@launch
 
+                // Categorização automática: aprende com o histórico do
+                // usuário (ex.: "iFood" já foi Alimentação antes). Sem
+                // pista, mantém a categoria genérica do tipo.
+                val autoCategorize = runCatching {
+                    app.settingsRepository.autoCategorizeEnabled.first()
+                }.getOrDefault(true)
+                val learnedCategory = if (autoCategorize) {
+                    val history = app.financeRepository.getAllTransactions().first()
+                    Automation.suggestCategory(description, kind.type, history)
+                        ?.category
+                } else {
+                    null
+                }
+
+                val cardName = if (kind == Kind.CREDIT_PURCHASE) {
+                    val cards = app.financeRepository.getAllCards().first()
+                    if (cards.size == 1) cards.first().name else null
+                } else {
+                    null
+                }
                 app.financeRepository.insertTransaction(
                     TransactionEntity(
                         type = kind.type,
                         amount = amount,
                         description = "[Auto] $description",
-                        category = kind.category,
+                        category = learnedCategory ?: kind.category,
+                        accountOrCard = cardName,
                         date = now,
                         isFromNotification = true,
+                        // Entra na fila de revisão rápida da tela inicial.
+                        reviewed = false,
                         notes = "Origem: notificação de $packageName"
                     )
                 )
@@ -121,44 +154,43 @@ class AtlasNotificationListener : NotificationListenerService() {
      * A ordem importa: compra no crédito contém "credito", mas é despesa.
      */
     private fun classify(t: String): Kind? {
-        val nonTransaction = listOf(
-            "fatura fechou", "fatura disponivel", "vencimento da fatura",
-            "limite disponivel", "limite aprovado", "emprestimo pre",
-            "promocao", "oferta", "cashback disponivel", "pontos"
+        // 1) Nunca é movimentação: negada, agendada, limite, fatura...
+        val deny = listOf(
+            "negada", "negado", "recusada", "recusado", "cancelada",
+            "cancelado", "agendado", "agendada", "limite", "fatura",
+            "vencimento", "promocao", "oferta", "cashback disponivel",
+            "pontos", "emprestimo pre", "cai amanha", "sera creditado",
+            "saldo disponivel", "extrato"
         )
-        val hasPurchaseVerb = listOf(
-            "compra aprovada", "compra realizada", "compra no credito",
-            "compra no debito", "pagamento aprovado", "pagamento realizado"
-        ).any { t.contains(it) }
-        if (!hasPurchaseVerb && nonTransaction.any { t.contains(it) }) return null
+        if (deny.any { t.contains(it) }) return null
 
         val isPix = t.contains("pix")
         val received = listOf(
-            "pix recebido", "voce recebeu", "transferencia recebida",
-            "deposito recebido", "recebeu um pix", "entrada de"
+            "recebido", "recebeu", "voce recebeu", "transferencia recebida",
+            "deposito recebido", "entrada de", "creditado", "caiu na conta"
         ).any { t.contains(it) }
         val sent = listOf(
-            "pix enviado", "voce enviou", "pagamento pix", "pix realizado",
-            "transferencia enviada", "enviou um pix"
+            "enviado", "enviou", "voce enviou", "pagamento pix",
+            "pix realizado", "transferencia enviada", "debitado"
         ).any { t.contains(it) }
 
         return when {
-            isPix && received -> Kind.PIX_IN
-            isPix && sent -> Kind.PIX_OUT
-            // Compra no crédito antes de qualquer regra de "recebido":
-            // "compra aprovada no credito" é saída, não entrada.
+            isPix && received && !sent -> Kind.PIX_IN
+            isPix && sent && !received -> Kind.PIX_OUT
+            // Compra no crédito: exige verbo de compra, não só "crédito".
             listOf(
                 "compra aprovada", "compra realizada", "compra no credito",
-                "cartao de credito", "credito aprovada", "credito aprovado"
+                "compra com cartao", "compra no cartao"
             ).any { t.contains(it) } -> Kind.CREDIT_PURCHASE
             listOf(
                 "compra no debito", "debito aprovado", "debito realizado",
                 "pagamento aprovado", "pagamento realizado", "boleto pago",
-                "pagamento de boleto"
+                "pagamento de boleto", "pagamento efetuado"
             ).any { t.contains(it) } -> Kind.DEBIT_PAYMENT
-            received || listOf("salario", "estorno", "reembolso recebido")
+            received || listOf("estorno", "reembolso recebido")
                 .any { t.contains(it) } -> Kind.INCOME
-            isPix -> Kind.PIX_OUT // Pix sem direção clara: assume saída e o usuário revisa.
+            // Pix sem direção clara: NÃO assume saída. Melhor não lançar
+            // do que inventar despesa/receita errada no saldo.
             else -> null
         }
     }
@@ -211,7 +243,14 @@ class AtlasNotificationListener : NotificationListenerService() {
             "br.com.uol.ps.myaccount",      // PagBank
             "br.com.neon",                  // Neon
             "br.com.sicoobnet",             // Sicoob
-            "com.paypal.android.p2pmobile"  // PayPal
+            "com.paypal.android.p2pmobile", // PayPal
+            "br.com.caixa",                 // Caixa (app principal)
+            "br.com.sicredi",               // Sicredi
+            "com.btgpactual.banking",       // BTG Pactual
+            "br.com.xp.carteira",           // XP
+            "br.com.rico.mobile",           // Rico
+            "br.com.willbank",              // Will Bank
+            "com.mercadolivre"              // Mercado Livre / Mercado Pago
         )
     }
 }

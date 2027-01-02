@@ -17,19 +17,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val apiKey = settings.apiKey
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
+    // Inicial vazio: usar o padrão como initial sobrescrevia o valor
+    // customizado salvo quando ele chegava depois.
     val apiBaseUrl = settings.apiBaseUrl
-        .stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5000),
-            SettingsRepository.DEFAULT_BASE_URL
-        )
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val aiModel = settings.aiModel
-        .stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5000),
-            SettingsRepository.DEFAULT_MODEL
-        )
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     val notificationEnabled = settings.notificationMonitoringEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -66,14 +60,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun reconfigureAi() {
-        val key = settings.apiKey.first()
-        if (key.isNotBlank()) {
-            aiService.configure(
-                baseUrl = settings.apiBaseUrl.first(),
-                apiKey = key,
-                model = settings.aiModel.first()
-            )
-        }
+        aiService.configure(
+            baseUrl = settings.apiBaseUrl.first(),
+            apiKey = settings.apiKey.first(),
+            model = settings.aiModel.first()
+        )
     }
 
     val billRemindersEnabled = settings.billRemindersEnabled
@@ -81,6 +72,32 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setBillReminders(enabled: Boolean) {
         viewModelScope.launch { settings.setBillReminders(enabled) }
+    }
+
+    // --- Automação (1.2.0) ---
+    val autoCategorizeEnabled = settings.autoCategorizeEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val autoWeeklyReportEnabled = settings.autoWeeklyReportEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val proactiveAlertsEnabled = settings.proactiveAlertsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val monthCloseEnabled = settings.monthCloseEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setAutoCategorize(enabled: Boolean) {
+        viewModelScope.launch { settings.setAutoCategorize(enabled) }
+    }
+
+    fun setAutoWeeklyReport(enabled: Boolean) {
+        viewModelScope.launch { settings.setAutoWeeklyReport(enabled) }
+    }
+
+    fun setProactiveAlerts(enabled: Boolean) {
+        viewModelScope.launch { settings.setProactiveAlerts(enabled) }
+    }
+
+    fun setMonthClose(enabled: Boolean) {
+        viewModelScope.launch { settings.setMonthClose(enabled) }
     }
 
     fun setNotificationEnabled(enabled: Boolean) {

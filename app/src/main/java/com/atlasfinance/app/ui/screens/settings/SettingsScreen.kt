@@ -1,6 +1,13 @@
 package com.atlasfinance.app.ui.screens.settings
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,7 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +35,7 @@ import com.atlasfinance.app.ui.theme.*
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenSpreadsheet: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel()
 ) {
     val apiKey by viewModel.apiKey.collectAsState()
@@ -33,11 +43,31 @@ fun SettingsScreen(
     val aiModel by viewModel.aiModel.collectAsState()
     val notifEnabled by viewModel.notificationEnabled.collectAsState()
     val billReminders by viewModel.billRemindersEnabled.collectAsState()
+    val autoCategorize by viewModel.autoCategorizeEnabled.collectAsState()
+    val autoWeeklyReport by viewModel.autoWeeklyReportEnabled.collectAsState()
+    val proactiveAlerts by viewModel.proactiveAlertsEnabled.collectAsState()
+    val monthClose by viewModel.monthCloseEnabled.collectAsState()
     var keyInput by remember { mutableStateOf("") }
     var urlInput by remember { mutableStateOf("") }
     var modelInput by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    val listenerGranted = remember {
+        NotificationManagerCompat.getEnabledListenerPackages(context)
+            .contains(context.packageName)
+    }
 
     LaunchedEffect(apiKey) { if (keyInput.isEmpty()) keyInput = apiKey }
     LaunchedEffect(apiBaseUrl) { if (urlInput.isEmpty()) urlInput = apiBaseUrl }
@@ -167,7 +197,10 @@ fun SettingsScreen(
                         Text("Ativar monitoramento", color = AtlasTextPrimary, modifier = Modifier.weight(1f))
                         Switch(
                             checked = notifEnabled,
-                            onCheckedChange = { viewModel.setNotificationEnabled(it) },
+                            onCheckedChange = {
+                                viewModel.setNotificationEnabled(it)
+                                if (it) requestNotificationPermissionIfNeeded()
+                            },
                             colors = SwitchDefaults.colors(checkedThumbColor = AtlasGreen, checkedTrackColor = AtlasGreen.copy(0.4f))
                         )
                     }
@@ -182,7 +215,10 @@ fun SettingsScreen(
                         )
                         Switch(
                             checked = billReminders,
-                            onCheckedChange = { viewModel.setBillReminders(it) },
+                            onCheckedChange = {
+                                viewModel.setBillReminders(it)
+                                if (it) requestNotificationPermissionIfNeeded()
+                            },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = AtlasGreen,
                                 checkedTrackColor = AtlasGreen.copy(0.4f)
@@ -191,26 +227,102 @@ fun SettingsScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            runCatching {
+                                val intent = Intent(
+                                    Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                                ).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                }
+                                context.startActivity(intent)
                             }
-                            context.startActivity(intent)
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = AtlasCyan)
                     ) {
                         Text("Permitir notificações do Atlas (lembretes)")
                     }
+                    if (notifEnabled && !listenerGranted) {
+                        Text(
+                            "⚠ O monitoramento está ligado no app, mas falta " +
+                                "autorizar o acesso a notificações no sistema " +
+                                "(botão abaixo). Sem isso, nada é capturado.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AtlasOrange
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
-                            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                            context.startActivity(intent)
+                            runCatching {
+                                val intent = Intent(
+                                    Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+                                )
+                                context.startActivity(intent)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = AtlasGreen)
                     ) {
                         Text("Abrir permissão de notificações do sistema")
                     }
+                }
+            }
+
+            // Minha planilha + Automação
+            SectionHeader(Icons.Default.TableChart, "Minha planilha")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Sua planilha de receitas e despesas fixas. Editar aqui " +
+                            "atualiza as contas recorrentes automáticas e os " +
+                            "orçamentos, sem duplicar nada.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    Button(
+                        onClick = onOpenSpreadsheet,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AtlasGreen, contentColor = AtlasBlack
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Abrir minha planilha") }
+                }
+            }
+
+            SectionHeader(Icons.Default.Bolt, "Automação")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "O Atlas trabalhando sozinho para você digitar menos. " +
+                            "Tudo acontece neste aparelho.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    AutomationToggle(
+                        "Categorização inteligente",
+                        "Aprende com seu histórico (ex.: iFood → Alimentação)",
+                        autoCategorize
+                    ) { viewModel.setAutoCategorize(it) }
+                    AutomationToggle(
+                        "Relatório semanal automático",
+                        "Gera sozinho a cada 7 dias e avisa",
+                        autoWeeklyReport
+                    ) { viewModel.setAutoWeeklyReport(it) }
+                    AutomationToggle(
+                        "Alertas proativos",
+                        "Orçamento perto de estourar, fechamento do cartão, gasto incomum",
+                        proactiveAlerts
+                    ) { viewModel.setProactiveAlerts(it) }
+                    AutomationToggle(
+                        "Fechamento automático do mês",
+                        "Resumo do mês anterior no dia 1º, com comparativo",
+                        monthClose
+                    ) { viewModel.setMonthClose(it) }
                 }
             }
 
@@ -231,7 +343,7 @@ fun SettingsScreen(
             }
 
             Text(
-                "ATLAS FINANCE v1.1.0",
+                "ATLAS FINANCE v1.2.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = AtlasTextTertiary,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -255,3 +367,34 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedLabelColor = AtlasGreen, unfocusedLabelColor = AtlasTextSecondary,
     focusedTextColor = AtlasTextPrimary, unfocusedTextColor = AtlasTextPrimary, cursorColor = AtlasGreen
 )
+
+
+@Composable
+private fun AutomationToggle(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = AtlasTextPrimary)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = AtlasTextTertiary
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = AtlasGreen,
+                checkedTrackColor = AtlasGreen.copy(0.4f)
+            )
+        )
+    }
+}

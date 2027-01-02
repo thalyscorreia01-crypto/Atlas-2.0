@@ -2,7 +2,7 @@
 
 Assistente financeiro pessoal inteligente, analítico e estratégico para Android.
 
-**Versão:** 1.1.0  
+**Versão:** 1.2.0  
 **Linguagem:** Kotlin  
 **UI:** Jetpack Compose + Material 3 (tema dark vibrante: azul-noite, verde neon, ciano e violeta)  
 **Arquitetura:** MVVM + Room + DataStore + Retrofit  
@@ -10,6 +10,38 @@ Assistente financeiro pessoal inteligente, analítico e estratégico para Androi
 ---
 
 ## Funcionalidades implementadas
+
+### 0. Minha planilha + automação (novo na 1.2.0)
+- **Planilha inicial**: antes da parte principal, uma tela-planilha para
+  montar receitas, despesas fixas (valor + vencimento + categoria),
+  cartões e dívidas, com totais e sobra mensal na hora. Quem já usa o
+  app não é forçado: a planilha fica editável em Configurações →
+  Minha planilha, e editar atualiza sem duplicar.
+- Ao salvar, a planilha alimenta o app: receitas/despesas viram
+  **contas recorrentes com lançamento automático** no dia certo,
+  despesas viram **orçamentos por categoria**, e cartões/dívidas são
+  criados/atualizados. Teto diário, previsão e alertas já nascem certos.
+- **Categorização inteligente**: aprende com o histórico (descrição
+  parecida → mesma categoria) em lançamentos automáticos, por voz e
+  como sugestão no lançamento manual, com valor típico.
+- **Fila de revisão rápida**: lançamento automático aparece na tela
+  inicial para confirmar/excluir com um toque (e editar na aba
+  Movimentações, filtro "Para confirmar").
+- **Fatura do cartão automática**: compra no crédito detectada soma na
+  fatura e reduz o limite; editar/excluir reverte.
+- **Atalhos de um toque** na tela inicial para despesas frequentes e
+  **aporte de meta sugerido** quando entra receita no mês.
+- **Orçamentos sugeridos pelo histórico** (botão em Ferramentas) e
+  **assinatura detectada → lançamento automático** com um toque.
+- **Relatório semanal automático** a cada 7 dias com notificação e
+  **fechamento automático do mês** no dia 1º, com comparativo.
+- **Alertas proativos**: orçamento em 80%/estourado, cartão fechando
+  amanhã, gasto incomum, fatura/contas vencendo.
+- Interruptores de automação em Configurações. Auditoria completa na
+  1.2.0 corrigiu, entre outros: backup antigo/vazio, backup do Android
+  levando o banco para a nuvem, classificação de Pix invertida, teto
+  diário/previsão, chave de IA apagada continuando ativa e URL inválida
+  derrubando o app.
 
 ### 1. Dashboard
 - Saldo atual em tempo real

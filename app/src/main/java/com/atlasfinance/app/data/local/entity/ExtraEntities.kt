@@ -1,5 +1,6 @@
 package com.atlasfinance.app.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -29,5 +30,15 @@ data class BillEntity(
     val name: String,
     val amount: Double,
     val dueDay: Int,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Categoria usada no lançamento automático desta conta. */
+    @ColumnInfo(defaultValue = "'Outros'") val category: String = "Outros",
+    /** Se true, o Atlas lança a despesa sozinho no dia do vencimento. */
+    @ColumnInfo(defaultValue = "0") val autoLaunch: Boolean = false,
+    /** Último mês (yyyy-MM) em que o lançamento automático foi feito. */
+    val lastLaunchedMonth: String? = null,
+    /** INCOME (receita recorrente, ex.: salário) ou EXPENSE (conta). */
+    @ColumnInfo(defaultValue = "'EXPENSE'") val kind: String = "EXPENSE",
+    /** Veio da planilha inicial: edições da planilha atualizam sem duplicar. */
+    @ColumnInfo(defaultValue = "0") val fromSpreadsheet: Boolean = false
 )

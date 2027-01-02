@@ -42,7 +42,11 @@ class AtlasWidgetProvider : AppWidgetProvider() {
                     val monthBalance = if (income > 0) income - expense else balance
                     val daily = FinanceInsights.dailyAllowance(transactions, balance)
                     balanceText = Money.formatBrl(monthBalance)
-                    dailyText = "Hoje: até ${Money.formatBrl(daily)}"
+                    dailyText = if (daily >= 0) {
+                        "Hoje: até ${Money.formatBrl(daily)}"
+                    } else {
+                        "Hoje: segure os gastos"
+                    }
                 }
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_atlas)

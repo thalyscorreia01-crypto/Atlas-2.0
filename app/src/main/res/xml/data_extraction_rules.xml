@@ -2,10 +2,16 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/atlas_settings.preferences_pb"/>
-        <exclude domain="sharedpref" path="atlas_secure_prefs.xml"/>
+        <exclude domain="database" path="atlas_finance.db"/>
+        <exclude domain="database" path="atlas_finance.db-wal"/>
+        <exclude domain="database" path="atlas_finance.db-shm"/>
+        <exclude domain="sharedpref" path="atlas_alerts.xml"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/atlas_settings.preferences_pb"/>
-        <exclude domain="sharedpref" path="atlas_secure_prefs.xml"/>
+        <exclude domain="database" path="atlas_finance.db"/>
+        <exclude domain="database" path="atlas_finance.db-wal"/>
+        <exclude domain="database" path="atlas_finance.db-shm"/>
+        <exclude domain="sharedpref" path="atlas_alerts.xml"/>
     </device-transfer>
 </data-extraction-rules>

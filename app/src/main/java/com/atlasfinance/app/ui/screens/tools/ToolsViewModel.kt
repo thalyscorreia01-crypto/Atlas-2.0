@@ -14,6 +14,7 @@ import com.atlasfinance.app.data.local.entity.ChallengeEntity
 import com.atlasfinance.app.data.local.entity.TransactionEntity
 import com.atlasfinance.app.data.remote.AiService
 import com.atlasfinance.app.data.repository.BackupSnapshot
+import com.atlasfinance.app.util.Automation
 import com.atlasfinance.app.util.FinanceInsights
 import com.atlasfinance.app.util.Money
 import com.google.gson.Gson
@@ -75,7 +76,7 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
             combine(settings.apiKey, settings.apiBaseUrl, settings.aiModel) { key, url, model ->
                 Triple(key, url, model)
             }.collect { (key, url, model) ->
-                if (key.isNotBlank()) aiService.configure(url, key, model)
+                aiService.configure(url, key, model)
             }
         }
     }
@@ -89,6 +90,29 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.upsertBudget(CategoryBudgetEntity(category = category, monthlyLimit = limit))
             _message.value = "Orçamento de $category salvo: ${Money.formatBrl(limit)}/mês."
+        }
+    }
+
+    /** Cria/atualiza orçamentos a partir do histórico, sem digitar. */
+    fun applySuggestedBudgets() {
+        viewModelScope.launch {
+            val suggestions = Automation.suggestBudgets(transactions.value)
+            if (suggestions.isEmpty()) {
+                _message.value =
+                    "Ainda não há histórico suficiente para sugerir orçamentos."
+                return@launch
+            }
+            suggestions.forEach { suggestion ->
+                repo.upsertBudget(
+                    CategoryBudgetEntity(
+                        category = suggestion.category,
+                        monthlyLimit = suggestion.suggestedLimit
+                    )
+                )
+            }
+            _message.value =
+                "${suggestions.size} orçamento(s) criado(s) pelo seu histórico. " +
+                    "Você pode ajustar qualquer um depois."
         }
     }
 
@@ -111,10 +135,66 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Contas / vencimentos ---
-    fun addBill(name: String, amount: Double, dueDay: Int) {
+    fun addBill(
+        name: String,
+        amount: Double,
+        dueDay: Int,
+        category: String = "Outros",
+        autoLaunch: Boolean = false
+    ) {
         viewModelScope.launch {
-            repo.insertBill(BillEntity(name = name, amount = amount, dueDay = dueDay))
-            _message.value = "Conta cadastrada: $name vence dia $dueDay."
+            repo.insertBill(
+                BillEntity(
+                    name = name,
+                    amount = amount,
+                    dueDay = dueDay,
+                    category = category,
+                    autoLaunch = autoLaunch
+                )
+            )
+            _message.value = if (autoLaunch) {
+                "Conta cadastrada: $name será lançada automaticamente todo dia $dueDay."
+            } else {
+                "Conta cadastrada: $name vence dia $dueDay."
+            }
+        }
+    }
+
+    fun setBillAutoLaunch(bill: BillEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            repo.updateBill(bill.copy(autoLaunch = enabled))
+            _message.value = if (enabled) {
+                "${bill.name} agora é lançada automaticamente todo mês."
+            } else {
+                "Lançamento automático de ${bill.name} desligado."
+            }
+        }
+    }
+
+    /** Assinatura detectada vira conta com lançamento automático. */
+    fun subscriptionToAutoBill(subscription: FinanceInsights.Subscription) {
+        viewModelScope.launch {
+            val day = FinanceInsights.dayOfMonth(subscription.lastDate)
+            val exists = bills.value.any {
+                it.name.equals(subscription.description, ignoreCase = true)
+            }
+            if (exists) {
+                _message.value = "${subscription.description} já está nas contas recorrentes."
+                return@launch
+            }
+            repo.insertBill(
+                BillEntity(
+                    name = subscription.description,
+                    amount = subscription.amount,
+                    dueDay = day,
+                    category = subscription.category,
+                    autoLaunch = true,
+                    // Já foi lançada neste mês (é a origem da detecção).
+                    lastLaunchedMonth = Automation.monthKey(System.currentTimeMillis())
+                )
+            )
+            _message.value =
+                "${subscription.description} agora é lançada automaticamente todo dia $day."
         }
     }
 
@@ -131,18 +211,21 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
+            val learned = Automation.suggestCategory(
+                entry.description, entry.type, transactions.value
+            )?.category
             repo.insertTransaction(
                 TransactionEntity(
                     type = entry.type,
                     amount = entry.amount,
                     description = entry.description,
-                    category = entry.category,
+                    category = learned ?: entry.category,
                     date = System.currentTimeMillis()
                 )
             )
             val kind = if (entry.type == "INCOME") "Receita" else "Despesa"
             _message.value =
-                "$kind lançada por voz: ${Money.formatBrl(entry.amount)} em ${entry.category}."
+                "$kind lançada por voz: ${Money.formatBrl(entry.amount)} em ${learned ?: entry.category}."
         }
     }
 
@@ -306,8 +389,19 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun encodeImage(uri: Uri): String? {
         return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, bounds)
+            }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1024) {
+                sample *= 2
+            }
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
             val input = app.contentResolver.openInputStream(uri) ?: return null
-            val original = input.use { BitmapFactory.decodeStream(it) } ?: return null
+            val original = input.use {
+                BitmapFactory.decodeStream(it, null, options)
+            } ?: return null
             val maxSide = 1024
             val scale = minOf(
                 1f,
@@ -327,6 +421,8 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
             bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)
             Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
         } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
             null
         }
     }
