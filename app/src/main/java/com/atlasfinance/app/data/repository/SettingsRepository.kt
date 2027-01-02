@@ -62,6 +62,8 @@ class SettingsRepository(private val context: Context) {
         private val INITIAL_BALANCE = doublePreferencesKey("initial_balance")
         private val SIMPLE_MODE = booleanPreferencesKey("simple_mode")
         private val VOICE_INTERVIEW = booleanPreferencesKey("voice_interview")
+        private val TTS_VOICE_NAME = stringPreferencesKey("tts_voice_name")
+        private val PREMIUM_INTEREST = booleanPreferencesKey("premium_interest")
 
         /** Preset padrão: Groq (gratuito, compatível com API da OpenAI). */
         const val DEFAULT_BASE_URL = "https://api.groq.com/openai/v1/"
@@ -253,6 +255,29 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setVoiceInterview(enabled: Boolean) {
         context.dataStore.edit { it[VOICE_INTERVIEW] = enabled }
+    }
+
+    /**
+     * Voz do Atlas escolhida pela pessoa (nome da voz do Android).
+     * Vazio = o app escolhe a melhor voz pt-BR do aparelho.
+     */
+    val ttsVoiceName: Flow<String> =
+        context.dataStore.data.map { it[TTS_VOICE_NAME] ?: "" }
+
+    suspend fun setTtsVoiceName(name: String) {
+        context.dataStore.edit { it[TTS_VOICE_NAME] = name }
+    }
+
+    /**
+     * Interesse num futuro Atlas Premium, registrado SÓ neste
+     * aparelho: sem coletar e-mail, sem enviar nada, sem cobrança.
+     * Ver PremiumPlan (estrutura, nada ativo).
+     */
+    val premiumInterest: Flow<Boolean> =
+        context.dataStore.data.map { it[PREMIUM_INTEREST] ?: false }
+
+    suspend fun setPremiumInterest(interested: Boolean) {
+        context.dataStore.edit { it[PREMIUM_INTEREST] = interested }
     }
 
     suspend fun setNotificationMonitoring(enabled: Boolean) {

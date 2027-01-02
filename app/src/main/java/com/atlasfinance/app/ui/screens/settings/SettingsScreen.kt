@@ -31,6 +31,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlasfinance.app.ui.theme.*
+import com.atlasfinance.app.util.AtlasSpeaker
+import com.atlasfinance.app.util.PremiumPlan
+import com.atlasfinance.app.util.ShareText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,6 +54,11 @@ fun SettingsScreen(
     val monthClose by viewModel.monthCloseEnabled.collectAsState()
     val simpleMode by viewModel.simpleMode.collectAsState()
     val voiceInterview by viewModel.voiceInterviewEnabled.collectAsState()
+    val ttsVoiceName by viewModel.ttsVoiceName.collectAsState()
+    val premiumInterest by viewModel.premiumInterest.collectAsState()
+    var voiceOptions by remember {
+        mutableStateOf<List<AtlasSpeaker.VoiceOption>>(emptyList())
+    }
     var keyInput by remember { mutableStateOf("") }
     var urlInput by remember { mutableStateOf("") }
     var modelInput by remember { mutableStateOf("") }
@@ -67,6 +75,12 @@ fun SettingsScreen(
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+    val speaker = remember {
+        AtlasSpeaker(context) { options -> voiceOptions = options }
+    }
+    DisposableEffect(Unit) {
+        onDispose { speaker.shutdown() }
     }
     val listenerGranted = remember {
         NotificationManagerCompat.getEnabledListenerPackages(context)
@@ -381,6 +395,83 @@ fun SettingsScreen(
                 }
             }
 
+            // Voz do Atlas: escolher a melhor do aparelho
+            if (voiceInterview) {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = AtlasCard)
+                ) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "Voz do Atlas",
+                            color = AtlasTextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "O Atlas já escolhe a melhor voz em " +
+                                "português do seu celular. Se quiser, " +
+                                "ouve as opções e escolhe a sua " +
+                                "favorita — a voz é do próprio Android, " +
+                                "sem custo e sem enviar áudio pra ninguém.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AtlasTextSecondary
+                        )
+                        if (voiceOptions.isEmpty()) {
+                            Text(
+                                "Procurando vozes em português neste " +
+                                    "aparelho...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AtlasTextSecondary
+                            )
+                        }
+                        voiceOptions.forEach { option ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Voz ${option.label}" +
+                                            if (option.networkRequired) {
+                                                " (rede)"
+                                            } else {
+                                                ""
+                                            },
+                                        color = AtlasTextPrimary
+                                    )
+                                    if (ttsVoiceName == option.name) {
+                                        Text(
+                                            "Escolhida",
+                                            color = AtlasGreen,
+                                            style = MaterialTheme.typography
+                                                .bodySmall
+                                        )
+                                    }
+                                }
+                                OutlinedButton(onClick = {
+                                    viewModel.setTtsVoiceName(option.name)
+                                    speaker.setVoiceByName(option.name)
+                                    speaker.speakSample()
+                                }) { Text("Ouvir exemplo") }
+                            }
+                        }
+                        if (ttsVoiceName.isNotBlank()) {
+                            TextButton(onClick = {
+                                viewModel.setTtsVoiceName("")
+                            }) {
+                                Text(
+                                    "Voltar para a voz automática",
+                                    color = AtlasCyan
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Minha planilha + Automação
             SectionHeader(Icons.Default.TableChart, "Minha planilha")
             Card(
@@ -456,8 +547,145 @@ fun SettingsScreen(
                 }
             }
 
+            // Privacidade como diferencial: dados no aparelho
+            SectionHeader(Icons.Default.Security, "Seus dados ficam no seu celular")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Diferente dos apps que guardam seu dinheiro " +
+                            "em servidor, o Atlas guarda tudo neste " +
+                            "aparelho: entrevista, gastos, metas e " +
+                            "cartões não saem daqui.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    Text(
+                        "• Notificações: só se você autorizar, o Atlas " +
+                            "lê as notificações do banco para registrar " +
+                            "Pix e compras sozinho. Ele não acessa sua " +
+                            "conta, não sabe sua senha e nunca movimenta " +
+                            "dinheiro. Dá para desligar quando quiser.\n" +
+                            "• Voz: o reconhecimento é do próprio " +
+                            "Android; o Atlas não grava nem envia áudio.\n" +
+                            "• IA: só sai um resumo mínimo (saldos, " +
+                            "fatura, metas, sem descrições) se você " +
+                            "ligar a IA com a sua própria chave. Sem " +
+                            "chave, nada sai.\n" +
+                            "• Backup: você pode exportar e importar " +
+                            "seus dados em Ferramentas → Backup. Ninguém " +
+                            "fica refém do app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                }
+            }
+
+            // Premium futuro: só estrutura, nada cobrado nem travado
+            SectionHeader(Icons.Default.Bolt, "Atlas Premium (em breve)")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "Um dia, quem quiser poderá assinar um plano " +
+                            "premium com: " +
+                            PremiumPlan.futureFeatures.joinToString("; ") +
+                            ". Hoje não existe cobrança, não tem tela " +
+                            "de pagamento e nada do que você usa fica " +
+                            "travado — o Atlas continua gratuito.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Tenho interesse",
+                                color = AtlasTextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "Fica registrado só neste celular. " +
+                                    "Não coletamos seu e-mail nem " +
+                                    "enviamos nada.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AtlasTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = premiumInterest,
+                            onCheckedChange = {
+                                viewModel.setPremiumInterest(it)
+                            }
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT, ShareText.INVITE_TEXT
+                                )
+                            }
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(
+                                        intent, "Indicar o Atlas"
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Indicar o Atlas pra um amigo") }
+                }
+            }
+
+            // Sobre: cara de produto
+            SectionHeader(Icons.Default.Psychology, "Sobre o Atlas")
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "Atlas Finance",
+                        color = AtlasTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "O assistente financeiro que te conhece por " +
+                            "conversa, sabe quanto você tem e quanto " +
+                            "falta entrar, e guarda seus dados só no " +
+                            "seu celular.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    Text(
+                        "Entrevista conversada com voz, renda por " +
+                            "fonte (já caiu / falta cair), cartão já " +
+                            "gasto entendido, teto de gasto de hoje e " +
+                            "um plano com os seus números — gratuito, " +
+                            "sem conta e sem servidor.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                }
+            }
+
             Text(
-                "ATLAS FINANCE v1.4.0",
+                "ATLAS FINANCE v1.4.1",
                 style = MaterialTheme.typography.bodySmall,
                 color = AtlasTextTertiary,
                 modifier = Modifier.align(Alignment.CenterHorizontally)

@@ -2,7 +2,7 @@
 
 Assistente financeiro pessoal inteligente, analítico e estratégico para Android.
 
-**Versão:** 1.4.0  
+**Versão:** 1.4.1  
 **Linguagem:** Kotlin  
 **UI:** Jetpack Compose + Material 3 (tema dark vibrante: azul-noite, verde neon, ciano e violeta)  
 **Arquitetura:** MVVM + Room + DataStore + Retrofit  
@@ -10,6 +10,55 @@ Assistente financeiro pessoal inteligente, analítico e estratégico para Androi
 ---
 
 ## Funcionalidades implementadas
+
+### 0. Conversa de verdade, voz natural e cara de produto (novo na 1.4.1)
+- **Posicionamento em uma frase**: o assistente financeiro que te
+  conhece por conversa, sabe quanto você tem e quanto falta entrar,
+  e guarda seus dados só no seu celular. Diferenciais: entrevista
+  conversada com voz, renda por fonte ("já caiu / falta cair"),
+  cartão já gasto entendido, privacidade local e gratuito — contra
+  concorrentes que cobram assinatura e guardam dados em servidor.
+- **Bug do "não" corrigido**: responder "Não" (botão ou voz) agora
+  zera a categoria e continua a conversa na hora, sem pedir valor,
+  sem confirmação e sem precisar tocar em "Continuar". O avanço é
+  pela identidade da tela com as respostas já atualizadas
+  (`InterviewFlow`, testado tela a tela), então inserir/remover
+  telas (meta sim/não, bloco opcional, complemento) não quebra a
+  fila. "Não" explícito também em contas da casa, cuidados,
+  família/igreja e custos de trabalho.
+- **Perguntas de consultor, não formulário**: a entrevista começa
+  pelo que a pessoa quer conquistar, reage à resposta anterior
+  ("Então o da alimentação já caiu e falta o salário — entendi seu
+  mês"), usa exemplos de vida real e mostra na hora o que cada
+  resposta revela (custo mensal e % da renda). Mesmo número de
+  telas: interessante não é sinônimo de mais perguntas.
+- **Voz menos robótica**: escolhe a melhor voz pt-BR do aparelho
+  (qualidade alta e voz de rede/neural quando existe), com escolha
+  manual e "ouvir exemplo" em Configurações; fala um pouco mais
+  devagar, com pausas entre frases e números por extenso ("mil e
+  quinhentos reais"). Texto falado é conversacional, diferente do
+  texto curto da tela; tocar em qualquer botão para a fala na hora.
+  Limite honesto: TTS do Android não vira voz humana perfeita sem
+  serviço pago — é o melhor que o aparelho oferece de graça, sem
+  chave embutida e sem enviar áudio pelo app.
+- **Retrato compartilhável**: no fim da entrevista, compartilhar o
+  retrato como texto bonito, com valores ocultos por padrão (só
+  percentuais) e convite para indicar a um amigo — pelo
+  compartilhamento do Android, sem rastreamento nem servidor.
+- **Confiança e identidade**: tela "Seus dados ficam no seu
+  celular" (o que lê, o que nunca sai, o que só sai com a IA ligada
+  pela chave da pessoa), "Sobre o Atlas" com a frase de
+  posicionamento, home com hero na identidade dark vibrante
+  (teto de hoje + falta entrar em destaque) e backup
+  exportável em Ferramentas (ninguém fica refém do app).
+- **Monetização futura, só estrutura** (`PremiumPlan`, desligado):
+  onde entraria um premium um dia (IA integrada sem chave própria,
+  relatórios avançados, backup criptografado na nuvem opcional),
+  sem cobrança, sem tela de pagamento e sem travar nada que hoje é
+  gratuito. Em Configurações, "Atlas Premium (em breve)" só registra
+  interesse localmente — sem coletar e-mail nem enviar nada.
+  Publicar na Play continua decisão do dono ("ainda não"): ver
+  `LOJA.md` para o rascunho documental de descrição e capturas.
 
 ### 0. Entrevista aprofundada, voz e IA visível (novo na 1.4.0)
 - **Enxuta, sem interrogatório**: núcleo de ~14 telas de pergunta

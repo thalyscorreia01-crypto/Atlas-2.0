@@ -59,6 +59,14 @@ class InterviewViewModel(application: Application) : AndroidViewModel(applicatio
             state.asStateFlow()
         }
 
+    /** Voz do Atlas escolhida nas Configurações ("" = automática). */
+    val ttsVoiceName: StateFlow<String> = settings.ttsVoiceName
+        .let { flow ->
+            val state = MutableStateFlow("")
+            viewModelScope.launch { flow.collect { state.value = it } }
+            state.asStateFlow()
+        }
+
     fun setVoiceEnabled(enabled: Boolean) {
         viewModelScope.launch { settings.setVoiceInterview(enabled) }
     }

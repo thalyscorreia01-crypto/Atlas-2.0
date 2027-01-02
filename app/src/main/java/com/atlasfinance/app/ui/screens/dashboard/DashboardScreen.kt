@@ -681,13 +681,31 @@ private fun SimpleHome(
     ) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = AtlasCard)
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = AtlasCardElevated
+            )
         ) {
             Column(
-                Modifier.padding(20.dp),
+                Modifier
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                AtlasCardElevated,
+                                AtlasCard,
+                                AtlasBlack
+                            )
+                        )
+                    )
+                    .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                Text(
+                    "ATLAS FINANCE",
+                    color = AtlasCyan,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
                 Text(
                     "Você pode gastar hoje",
                     color = AtlasTextSecondary,
@@ -695,7 +713,7 @@ private fun SimpleHome(
                 )
                 Text(
                     Money.formatBrl(maxOf(0.0, dailyCap)),
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp),
                     color = if (dailyCap >= 0) AtlasGreen else AtlasRed,
                     fontWeight = FontWeight.Bold
                 )

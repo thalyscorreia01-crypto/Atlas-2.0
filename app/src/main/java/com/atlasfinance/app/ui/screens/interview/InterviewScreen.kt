@@ -1,10 +1,10 @@
 package com.atlasfinance.app.ui.screens.interview
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -27,12 +27,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atlasfinance.app.ui.theme.*
+import com.atlasfinance.app.util.AtlasSpeaker
 import com.atlasfinance.app.util.InterviewAnswers
+import com.atlasfinance.app.util.InterviewFlow
 import com.atlasfinance.app.util.InterviewLogic
+import com.atlasfinance.app.util.InterviewStep
 import com.atlasfinance.app.util.Money
+import com.atlasfinance.app.util.ShareText
 import com.atlasfinance.app.util.SpokenAnswer
 import com.atlasfinance.app.util.VoiceAnswers
-import java.util.Locale
 
 /**
  * Entrevista inteligente do Atlas — consultor, não interrogatório.
@@ -50,74 +53,7 @@ import java.util.Locale
  * só complementa o que falta. Fecha com retrato + plano e alimenta
  * planilha/orçamentos/meta sem duplicar.
  */
-private enum class Step(val block: String) {
-    Welcome("Começando"),
-    Income("Seu dinheiro"),
-    Vouchers("Seu dinheiro"),
-    ReceivedBalance("Seu dinheiro"),
-    Housing("Casa"),
-    DailyFood("Comida"),
-    Fair("Comida"),
-    SnacksDelivery("Comida"),
-    Transport("Dia a dia"),
-    Habit("Dia a dia"),
-    Card("Cartão e dívidas"),
-    Debt("Cartão e dívidas"),
-    Goal("Sua meta"),
-    GoalPath("Sua meta"),
-    Objective("Você"),
-    OptionalGate("Quase lá"),
-    BillsDetail("Conhecer melhor"),
-    Subscriptions("Conhecer melhor"),
-    Weekend("Conhecer melhor"),
-    PersonalCare("Conhecer melhor"),
-    FamilyChurch("Conhecer melhor"),
-    Clothes("Conhecer melhor"),
-    KidsPets("Conhecer melhor"),
-    WorkUnexpected("Conhecer melhor"),
-    Emergency("Conhecer melhor"),
-    Portrait("Seu retrato")
-}
-
-private val optionalSteps = listOf(
-    Step.BillsDetail, Step.Subscriptions, Step.Weekend,
-    Step.PersonalCare, Step.FamilyChurch, Step.Clothes,
-    Step.KidsPets, Step.WorkUnexpected, Step.Emergency
-)
-
-private fun stepsFor(
-    a: InterviewAnswers,
-    complement: Boolean,
-    optionalAccepted: Boolean
-): List<Step> {
-    val steps = mutableListOf(Step.Welcome)
-    if (complement) {
-        // Só o que faltou na entrevista anterior.
-        steps += Step.DailyFood
-        steps += Step.Fair
-        steps += if (a.hasGoal) Step.GoalPath else Step.Goal
-        if (a.hasGoal) steps += Step.Objective
-    } else {
-        steps += Step.Income
-        steps += Step.Vouchers
-        steps += Step.ReceivedBalance
-        steps += Step.Housing
-        steps += Step.DailyFood
-        steps += Step.Fair
-        steps += Step.SnacksDelivery
-        steps += Step.Transport
-        steps += Step.Habit
-        steps += Step.Card
-        steps += Step.Debt
-        steps += Step.Goal
-        if (a.hasGoal) steps += Step.GoalPath
-        steps += Step.Objective
-    }
-    steps += Step.OptionalGate
-    if (optionalAccepted) steps += optionalSteps
-    steps += Step.Portrait
-    return steps
-}
+private typealias Step = InterviewStep
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,7 +70,8 @@ fun InterviewScreen(
     val welcome by viewModel.welcome.collectAsState()
     val aiConfigured by viewModel.aiConfigured.collectAsState()
     val complement by viewModel.complementMode.collectAsState()
-    var index by remember { mutableIntStateOf(0) }
+    var currentStep by remember { mutableStateOf(Step.Welcome) }
+    var history by remember { mutableStateOf<List<Step>>(emptyList()) }
     var applyBudgets by remember { mutableStateOf(true) }
     var applyGoal by remember { mutableStateOf(true) }
     var optionalAccepted by remember { mutableStateOf(false) }
@@ -166,25 +103,80 @@ fun InterviewScreen(
     var spokenHeard by remember { mutableStateOf<SpokenAnswer?>(null) }
     var voiceError by remember { mutableStateOf("") }
 
-    // Voz do Atlas: lê cada pergunta (TTS pt-BR do aparelho).
-    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    // Voz do Atlas: melhor voz pt-BR do aparelho, velocidade e
+    // pausas pensadas para não soar robô (ver AtlasSpeaker).
+    val preferredVoiceName by viewModel.ttsVoiceName.collectAsState()
+    var speakerReady by remember { mutableStateOf(false) }
+    val speaker = remember {
+        AtlasSpeaker(context, preferredVoiceName) { speakerReady = true }
+    }
     DisposableEffect(Unit) {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                engine?.language = Locale("pt", "BR")
-                tts = engine
-            }
-        }
-        onDispose {
-            engine?.stop()
-            engine?.shutdown()
+        onDispose { speaker.shutdown() }
+    }
+    LaunchedEffect(preferredVoiceName) {
+        if (preferredVoiceName.isNotBlank()) {
+            speaker.setVoiceByName(preferredVoiceName)
         }
     }
 
     // Responder falando: reconhecimento do próprio Android, sem
     // gravar nem enviar áudio pelo Atlas e sem permissão de
     // microfone para o app (a tela de escuta é do sistema).
+    fun goTo(target: Step) {
+        speaker.stop()
+        if (target != currentStep) {
+            history = history + currentStep
+            currentStep = target
+        }
+    }
+
+    /** Avança pela identidade da tela, com respostas já atualizadas. */
+    fun advanceFrom(from: Step, answersAfter: InterviewAnswers) {
+        goTo(
+            InterviewFlow.nextStep(
+                from, answersAfter, complement, optionalAccepted
+            )
+        )
+    }
+
+    fun next() = advanceFrom(currentStep, answers)
+
+    fun jumpToPortrait() = goTo(Step.Portrait)
+
+    fun goBack() {
+        speaker.stop()
+        val previous = history.lastOrNull()
+        if (previous != null) {
+            history = history.dropLast(1)
+            currentStep = previous
+        } else {
+            onBack?.invoke()
+        }
+    }
+
+    /**
+     * "Não" (botão ou voz): zera a categoria e continua a conversa
+     * na hora — sem valor, sem confirmação, sem caçar o "Continuar".
+     */
+    fun answerNo(from: Step) {
+        speaker.stop()
+        if (from == Step.OptionalGate) {
+            optionalAccepted = false
+            goTo(Step.Portrait)
+            return
+        }
+        val updated = InterviewFlow.applyNo(from, answers)
+        viewModel.update(updated)
+        when (from) {
+            Step.Habit -> pickedHabits = emptySet()
+            Step.BillsDetail -> pickedBills = emptySet()
+            Step.KidsPets -> pickedKidsPets = emptySet()
+            else -> Unit
+        }
+        advanceFrom(from, updated)
+    }
+
+
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -193,14 +185,34 @@ fun InterviewScreen(
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
-                spokenHeard = VoiceAnswers.parse(spoken)
+                val heard = VoiceAnswers.parse(spoken)
                 voiceError = ""
+                when {
+                    // "Não" falado é resposta completa: zera e avança
+                    // na hora, sem card de confirmação.
+                    heard.yes == false &&
+                        currentStep in InterviewFlow.autoNoSteps -> {
+                        answerNo(currentStep)
+                    }
+                    heard.yes == false -> {
+                        voiceError = "Ouvi \"não\", mas nessa pergunta " +
+                            "preciso de um pouco mais — usa os botões " +
+                            "ou o campo aqui da tela."
+                    }
+                    heard.yes == null && heard.amount == null &&
+                        heard.livesAlone == null -> {
+                        voiceError = "Não entendi direito. Tenta de " +
+                            "novo ou usa os botões, funciona igual."
+                    }
+                    else -> spokenHeard = heard
+                }
             } else {
                 voiceError = "Não ouvi nada. Tenta de novo ou usa os botões."
             }
         }
     }
     fun startListening() {
+        speaker.stop()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             voiceError = "Reconhecimento de voz não disponível neste " +
                 "aparelho — usa os botões, funciona igual."
@@ -224,10 +236,12 @@ fun InterviewScreen(
             }
     }
 
-    val steps = stepsFor(answers, complement, optionalAccepted)
-    val safeIndex = index.coerceIn(0, steps.lastIndex)
-    val step = steps[safeIndex]
-    val isLast = safeIndex == steps.lastIndex
+    val steps = InterviewFlow.stepsFor(answers, complement, optionalAccepted)
+    val step = currentStep
+    val safeIndex = steps.indexOf(step).let {
+        if (it < 0) steps.lastIndex else it
+    }
+    val isLast = step == Step.Portrait
     val remaining = (steps.size - 1 - safeIndex).coerceAtLeast(0)
     val mapped = InterviewLogic.mappedPercent(answers)
 
@@ -236,23 +250,12 @@ fun InterviewScreen(
         spokenHeard = null
         voiceError = ""
     }
-    LaunchedEffect(step, voiceEnabled, tts) {
-        if (voiceEnabled && step != Step.Portrait) {
-            tts?.speak(
-                spokenPrompt(step, complement),
-                TextToSpeech.QUEUE_FLUSH, null, "atlas-interview"
-            )
-        } else {
-            tts?.stop()
+    LaunchedEffect(step, voiceEnabled, speakerReady) {
+        if (voiceEnabled && speakerReady && step != Step.Portrait) {
+            speaker.speak(spokenPrompt(step, answers, complement))
+        } else if (!voiceEnabled) {
+            speaker.stop()
         }
-    }
-
-    fun next() {
-        if (!isLast) index = safeIndex + 1
-    }
-
-    fun jumpToPortrait() {
-        index = steps.lastIndex
     }
 
     Scaffold(
@@ -269,11 +272,8 @@ fun InterviewScreen(
                     )
                 },
                 navigationIcon = {
-                    if (safeIndex > 0 || onBack != null) {
-                        IconButton(onClick = {
-                            if (safeIndex > 0) index = safeIndex - 1
-                            else onBack?.invoke()
-                        }) {
+                    if (history.isNotEmpty() || onBack != null) {
+                        IconButton(onClick = { goBack() }) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack, "Voltar",
                                 tint = AtlasTextPrimary
@@ -283,7 +283,10 @@ fun InterviewScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { viewModel.setVoiceEnabled(!voiceEnabled) }
+                        onClick = {
+                            speaker.stop()
+                            viewModel.setVoiceEnabled(!voiceEnabled)
+                        }
                     ) {
                         Icon(
                             if (voiceEnabled) Icons.Filled.VolumeUp
@@ -374,12 +377,16 @@ fun InterviewScreen(
                     pickedKidsPets = pickedKidsPets,
                     onPickedKidsPets = { pickedKidsPets = it },
                     onOptional = { accept ->
+                        speaker.stop()
                         optionalAccepted = accept
-                        // A fila muda com a escolha; avança na próxima
-                        // composição para a primeira tela do bloco ou
-                        // direto para o retrato.
-                        index = safeIndex + 1
+                        goTo(
+                            InterviewFlow.nextStep(
+                                Step.OptionalGate, answers, complement, accept
+                            )
+                        )
                     },
+                    onNo = { answerNo(step) },
+                    onTap = { speaker.stop() },
                     onOpenSettings = onOpenSettings
                 )
             }
@@ -416,13 +423,13 @@ fun InterviewScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
-                                    applySpoken(
-                                        step, answers, heard,
-                                        update = { viewModel.update(it) },
-                                        onPickedHabits = { pickedHabits = it }
+                                    speaker.stop()
+                                    val updated = InterviewFlow.applySpoken(
+                                        step, answers, heard
                                     )
+                                    viewModel.update(updated)
                                     spokenHeard = null
-                                    next()
+                                    advanceFrom(step, updated)
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = AtlasGreen,
@@ -431,7 +438,10 @@ fun InterviewScreen(
                                 modifier = Modifier.weight(1f)
                             ) { Text("É isso, continuar") }
                             OutlinedButton(
-                                onClick = { spokenHeard = null },
+                                onClick = {
+                                    speaker.stop()
+                                    spokenHeard = null
+                                },
                                 modifier = Modifier.weight(1f)
                             ) { Text("Corrigir") }
                         }
@@ -439,9 +449,7 @@ fun InterviewScreen(
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            if (voiceEnabled && !isLast && step != Step.Welcome &&
-                step != Step.OptionalGate
-            ) {
+            if (voiceEnabled && !isLast && step != Step.Welcome) {
                 OutlinedButton(
                     onClick = { startListening() },
                     modifier = Modifier.fillMaxWidth()
@@ -457,11 +465,14 @@ fun InterviewScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isFirstRun && !isLast) {
-                    TextButton(onClick = { viewModel.skip(onDone) }) {
+                    TextButton(onClick = {
+                        speaker.stop()
+                        viewModel.skip(onDone)
+                    }) {
                         Text("Fazer depois", color = AtlasTextSecondary)
                     }
                 }
-                if (step in optionalSteps) {
+                if (step in InterviewFlow.optionalSteps) {
                     TextButton(onClick = { jumpToPortrait() }) {
                         Text("Pular este bloco", color = AtlasTextSecondary)
                     }
@@ -470,13 +481,17 @@ fun InterviewScreen(
                 if (!isLast && step != Step.Welcome &&
                     step != Step.OptionalGate
                 ) {
-                    TextButton(onClick = { next() }) {
+                    TextButton(onClick = {
+                        speaker.stop()
+                        next()
+                    }) {
                         Text("Pular", color = AtlasTextSecondary)
                     }
                 }
                 if (step != Step.OptionalGate) {
                     Button(
                         onClick = {
+                            speaker.stop()
                             if (isLast) {
                                 viewModel.finish(
                                     applyBudgets, applyGoal, onDone
@@ -531,13 +546,14 @@ private fun Ask(title: String, subtitle: String = "") {
 private fun ChoiceChips(
     options: List<Pair<String, String>>,
     selected: String,
+    onTap: () -> Unit = {},
     onSelect: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         options.forEach { (value, label) ->
             FilterChip(
                 selected = selected == value,
-                onClick = { onSelect(value) },
+                onClick = { onTap(); onSelect(value) },
                 label = { Text(label) },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -549,10 +565,14 @@ private fun ChoiceChips(
 private fun CheckRow(
     label: String,
     checked: Boolean,
+    onTap: () -> Unit = {},
     onChecked: (Boolean) -> Unit
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = checked, onCheckedChange = onChecked)
+        Checkbox(
+            checked = checked,
+            onCheckedChange = { onTap(); onChecked(it) }
+        )
         Text(label, color = AtlasTextPrimary)
     }
 }
@@ -630,24 +650,30 @@ private fun Hint(text: String) {
     Text(text, color = AtlasCyan, style = MaterialTheme.typography.bodyMedium)
 }
 
-/** Botões Sim/Não bem visíveis: "não" é resposta válida e pula o valor. */
+/**
+ * Botões Sim/Não bem visíveis e do mesmo tamanho. "Não" é resposta
+ * completa: zera a categoria e continua a conversa na hora (1.4.1),
+ * sem pedir valor e sem precisar tocar em "Continuar".
+ */
 @Composable
 private fun YesNoRow(
     yesLabel: String = "Sim",
     noLabel: String = "Não",
-    onAnswer: (Boolean) -> Unit
+    onTap: () -> Unit = {},
+    onYes: () -> Unit,
+    onNo: () -> Unit
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Button(
-            onClick = { onAnswer(true) },
+            onClick = { onTap(); onYes() },
             colors = ButtonDefaults.buttonColors(
                 containerColor = AtlasGreen, contentColor = AtlasBlack
             ),
-            modifier = Modifier.weight(1f).height(52.dp)
+            modifier = Modifier.weight(1f).height(56.dp)
         ) { Text(yesLabel, fontWeight = FontWeight.Bold) }
         OutlinedButton(
-            onClick = { onAnswer(false) },
-            modifier = Modifier.weight(1f).height(52.dp)
+            onClick = { onTap(); onNo() },
+            modifier = Modifier.weight(1f).height(56.dp)
         ) { Text(noLabel, fontWeight = FontWeight.Bold) }
     }
 }
@@ -671,8 +697,19 @@ private fun StepContent(
     pickedKidsPets: Set<String>,
     onPickedKidsPets: (Set<String>) -> Unit,
     onOptional: (Boolean) -> Unit,
+    onNo: () -> Unit,
+    onTap: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val reaction = InterviewFlow.reactionFor(step, a)
+    if (reaction.isNotBlank() && step != Step.Portrait) {
+        Text(
+            reaction,
+            color = AtlasCyan,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
     when (step) {
         Step.Welcome -> {
             Ask(
@@ -683,12 +720,13 @@ private fun StepContent(
                         "e como quer atingir sua meta — para eu entender " +
                         "seus gastos de verdade. Rapidinho."
                 } else {
-                    "Vou te fazer poucas perguntas, uma de cada vez, " +
-                        "para entender seu dinheiro e ajudar de verdade. " +
-                        "Pode responder tocando ou falando no microfone. " +
-                        "Sem julgamento, dá para pular qualquer pergunta " +
-                        "e encerrar quando quiser salvando o que já foi. " +
-                        "Suas respostas ficam só neste aparelho."
+                    "Sou o assistente financeiro que te conhece por " +
+                        "conversa: sei quanto você tem, quanto falta " +
+                        "entrar e guardo seus dados só no seu celular. " +
+                        "São poucas perguntas, uma de cada vez — pode " +
+                        "responder tocando ou falando, pular qualquer " +
+                        "uma e encerrar quando quiser. No fim, seu " +
+                        "retrato financeiro e um plano com seus números."
                 }
             )
             OutlinedTextField(
@@ -702,8 +740,10 @@ private fun StepContent(
         }
         Step.Income -> {
             Ask(
-                "Você trabalha? Quanto entra por mês?",
-                "Se varia, coloca uma média honesta."
+                "De onde vem seu dinheiro?",
+                "Salário, bico, benefício, ajuda da família — vale " +
+                    "tudo. Se varia mês a mês, pensa no mês mais " +
+                    "fraco: é ele que manda no planejamento."
             )
             ChoiceChips(
                 listOf(
@@ -722,7 +762,8 @@ private fun StepContent(
                     a.incomeSource == "Família" -> "familia"
                     else -> "outra"
                 },
-                onSelect = { value ->
+                onTap = onTap,
+                    onSelect = { value ->
                     update(
                         a.copy(
                             works = value == "trabalho" || value == "autonomo",
@@ -770,9 +811,10 @@ private fun StepContent(
         }
         Step.Vouchers -> {
             Ask(
-                "Você recebe vale alimentação ou transporte?",
-                "Aquele dinheiro carimbado. Se não recebe, toca em " +
-                    "\"Não recebo\" e a gente segue."
+                "Vem algum vale junto?",
+                "Vale alimentação ou transporte é dinheiro " +
+                    "carimbado: ajuda, mas não paga aluguel. Se não " +
+                    "recebe, toca em \"Não recebo\" e a gente segue."
             )
             var hasVoucher by remember {
                 mutableStateOf(a.foodVoucher > 0 || a.transportVoucher > 0)
@@ -780,12 +822,9 @@ private fun StepContent(
             YesNoRow(
                 yesLabel = "Recebo",
                 noLabel = "Não recebo",
-                onAnswer = { yes ->
-                    hasVoucher = yes
-                    if (!yes) {
-                        update(a.copy(foodVoucher = 0.0, transportVoucher = 0.0))
-                    }
-                }
+                onTap = onTap,
+                onYes = { hasVoucher = true },
+                onNo = onNo
             )
             if (hasVoucher) {
                 MoneyField("Vale alimentação por mês", a.foodVoucher) {
@@ -801,9 +840,10 @@ private fun StepContent(
         }
         Step.ReceivedBalance -> {
             Ask(
-                "O que já caiu neste mês? E quanto você tem hoje?",
-                "Assim eu sei o que você já tem e o que ainda falta " +
-                    "entrar — sem contar duas vezes."
+                "O que já caiu na sua mão este mês?",
+                "Marca o que já entrou e me diz quanto você tem " +
+                    "hoje. Assim eu sei o que é seu agora e o que " +
+                    "ainda falta cair — sem contar duas vezes."
             )
             val sources = buildList {
                 if (a.salary > 0) add("Salário")
@@ -821,7 +861,8 @@ private fun StepContent(
                 CheckRow(
                     label = "Já caiu: $source",
                     checked = source in a.receivedThisMonth,
-                    onChecked = { checked ->
+                    onTap = onTap,
+                        onChecked = { checked ->
                         update(
                             a.copy(
                                 receivedThisMonth = if (checked) {
@@ -839,7 +880,12 @@ private fun StepContent(
             }
         }
         Step.Housing -> {
-            Ask("Você mora sozinho? Quanto sai de moradia?")
+            Ask(
+                "E a casa: você mora sozinho?",
+                "Aluguel costuma ser o maior custo fixo de todo " +
+                    "mundo. Se divide ou mora com a família, me diz " +
+                    "só a sua parte."
+            )
             ChoiceChips(
                 listOf(
                     "sozinho" to "Moro sozinho",
@@ -847,7 +893,8 @@ private fun StepContent(
                     "familia" to "Moro com a família / não pago aluguel"
                 ),
                 selected = if (a.livesAlone) "sozinho" else "divido",
-                onSelect = { value ->
+                onTap = onTap,
+                    onSelect = { value ->
                     update(
                         a.copy(
                             livesAlone = value == "sozinho",
@@ -864,12 +911,17 @@ private fun StepContent(
                 "Contas da casa por mês (luz, água, internet, celular)",
                 a.householdBills
             ) { update(a.copy(householdBills = it)) }
+            OutlinedButton(
+                onClick = { onTap(); onNo() },
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) { Text("Não pago aluguel / moradia", fontWeight = FontWeight.Bold) }
         }
         Step.DailyFood -> {
             Ask(
-                "Comida de verdade: onde você come no dia a dia?",
-                "Almoço/janta de verdade — lanche e delivery eu " +
-                    "pergunto separado, são coisas diferentes."
+                "Num dia normal, como você come?",
+                "Comida de verdade: marmita, PF, restaurante, " +
+                    "comida de casa. Lanche e delivery são outra " +
+                    "história — eu pergunto já já, separados."
             )
             ChoiceChips(
                 listOf(
@@ -880,7 +932,8 @@ private fun StepContent(
                     "misto" to "Um pouco de cada"
                 ),
                 selected = a.dailyFoodWhere,
-                onSelect = { update(a.copy(dailyFoodWhere = it)) }
+                onTap = onTap,
+                    onSelect = { update(a.copy(dailyFoodWhere = it)) }
             )
             if (a.dailyFoodWhere == "restaurante" ||
                 a.dailyFoodWhere == "trabalho" ||
@@ -923,26 +976,23 @@ private fun StepContent(
         }
         Step.Fair -> {
             Ask(
-                "Você faz feira ou mercado?",
-                "Feira livre, mercado, atacadão — as compras de casa."
+                "Você faz feira ou mercado pra casa?",
+                "Feira livre, mercadinho, atacadão — aquela compra " +
+                    "que enche a geladeira. Se quem faz é outra " +
+                    "pessoa, toca em \"Não faço\" e seguimos."
             )
             YesNoRow(
                 yesLabel = "Faço feira/mercado",
                 noLabel = "Não faço",
-                onAnswer = { yes ->
-                    if (!yes) {
-                        update(
-                            a.copy(
-                                fairFrequency = "nao", fairAmount = 0.0,
-                                fairMyShare = 0.0, groceries = 0.0
-                            )
-                        )
-                    } else if (a.fairFrequency == "nao" ||
-                        a.fairFrequency.isBlank()
-                    ) {
-                        update(a.copy(fairFrequency = "semanal"))
-                    }
-                }
+                onTap = onTap,
+                onYes = {
+                        if (a.fairFrequency == "nao" ||
+                            a.fairFrequency.isBlank()
+                        ) {
+                            update(a.copy(fairFrequency = "semanal"))
+                        }
+                    },
+                onNo = onNo
             )
             if (a.fairFrequency.isNotBlank() && a.fairFrequency != "nao") {
                 Text("Com que frequência?", color = AtlasTextPrimary)
@@ -953,6 +1003,7 @@ private fun StepContent(
                         "mensal" to "Uma vez por mês"
                     ),
                     selected = a.fairFrequency,
+                    onTap = onTap,
                     onSelect = { update(a.copy(fairFrequency = it)) }
                 )
                 MoneyField("Quanto gasta por vez?", a.fairAmount) {
@@ -967,6 +1018,7 @@ private fun StepContent(
                         "misto" to "Um pouco de cada"
                     ),
                     selected = a.fairWhere,
+                    onTap = onTap,
                     onSelect = { update(a.copy(fairWhere = it)) }
                 )
                 Text("Quem faz as compras da casa?", color = AtlasTextPrimary)
@@ -977,6 +1029,7 @@ private fun StepContent(
                         "outra pessoa" to "Outra pessoa paga"
                     ),
                     selected = a.fairWho,
+                    onTap = onTap,
                     onSelect = { update(a.copy(fairWho = it)) }
                 )
                 if (a.fairWho == "dividimos" || a.fairWho == "outra pessoa") {
@@ -989,16 +1042,20 @@ private fun StepContent(
                     Hint(
                         "Feira/mercado: cerca de " +
                             "${Money.formatBrl(InterviewLogic.fairMonthly(a))} " +
-                            "por mês do seu bolso."
+                            "por mês do seu bolso." +
+                            InterviewFlow.incomeShareHint(
+                                InterviewLogic.fairMonthly(a), a
+                            )
                     )
                 }
             }
         }
         Step.SnacksDelivery -> {
             Ask(
-                "E lanche / iFood, você gasta com isso?",
-                "Delivery, lanche, cafezinho — separado da comida " +
-                    "de verdade. Se não gasta, fala não sem vergonha."
+                "E o lanche, o iFood da preguiça?",
+                "Todo mundo tem um dia de pedir comida pronta. " +
+                    "Se você não gasta com isso, fala não sem " +
+                    "vergonha — ponto pra você."
             )
             var spends by remember {
                 mutableStateOf(
@@ -1008,19 +1065,9 @@ private fun StepContent(
             YesNoRow(
                 yesLabel = "Gasto sim",
                 noLabel = "Não gasto com isso",
-                onAnswer = { yes ->
-                    spends = yes
-                    if (!yes) {
-                        update(
-                            a.copy(
-                                deliveryTimesPerWeek = 0.0,
-                                deliveryTicket = 0.0,
-                                snacksMonthly = 0.0,
-                                reduceDelivery = false
-                            )
-                        )
-                    }
-                }
+                onTap = onTap,
+                onYes = { spends = true },
+                onNo = onNo
             )
             if (spends) {
                 Text(
@@ -1033,6 +1080,7 @@ private fun StepContent(
                         "3" to "3x", "5" to "5x", "7" to "Todo dia"
                     ),
                     selected = a.deliveryTimesPerWeek.toInt().toString(),
+                    onTap = onTap,
                     onSelect = {
                         update(a.copy(deliveryTimesPerWeek = it.toDouble()))
                     }
@@ -1044,6 +1092,7 @@ private fun StepContent(
                     CheckRow(
                         label = "Quero ajuda para reduzir o delivery",
                         checked = a.reduceDelivery,
+                        onTap = onTap,
                         onChecked = { update(a.copy(reduceDelivery = it)) }
                     )
                 }
@@ -1055,13 +1104,19 @@ private fun StepContent(
                 if (total > 0) {
                     Hint(
                         "Lanche + delivery: cerca de " +
-                            "${Money.formatBrl(total)} por mês."
+                            "${Money.formatBrl(total)} por mês." +
+                            InterviewFlow.incomeShareHint(total, a)
                     )
                 }
             }
         }
         Step.Transport -> {
-            Ask("Como você se locomove? Quanto sai de transporte?")
+            Ask(
+                "Como você vai e volta todo dia?",
+                "Ônibus, moto, carro, aplicativo ou na sola do " +
+                    "sapato. Transporte é daqueles gastos que somem " +
+                    "sem a gente perceber."
+            )
             ChoiceChips(
                 listOf(
                     "Ônibus" to "Ônibus / transporte público",
@@ -1071,7 +1126,8 @@ private fun StepContent(
                     "A pé/bike" to "A pé / bicicleta (não gasto)"
                 ),
                 selected = a.transportMode,
-                onSelect = { mode ->
+                onTap = onTap,
+                    onSelect = { mode ->
                     update(
                         a.copy(
                             transportMode = mode,
@@ -1114,31 +1170,27 @@ private fun StepContent(
                 Hint(
                     "Transporte: cerca de " +
                         "${Money.formatBrl(InterviewLogic.transportMonthly(a))} " +
-                        "por mês."
+                        "por mês." +
+                        InterviewFlow.incomeShareHint(
+                            InterviewLogic.transportMonthly(a), a
+                        )
                 )
             }
         }
         Step.Habit -> {
             Ask(
-                "Você tem algum vício ou hábito que pesa no bolso?",
-                "Sem julgamento — todo mundo tem os seus. Se não " +
-                    "tem nenhum, toca em \"Não tenho\" e seguimos."
+                "Tem algum hábito que pesa no bolso?",
+                "Cigarro, bebida, aposta, compra por impulso... " +
+                    "Sem julgamento, de verdade: consultor bom não " +
+                    "briga com você, só mostra o tamanho. Se não " +
+                    "tem nenhum, toca em \"Não tenho\"."
             )
             YesNoRow(
                 yesLabel = "Tenho algum",
                 noLabel = "Não tenho",
-                onAnswer = { yes ->
-                    if (!yes) {
-                        onPickedHabits(emptySet())
-                        update(
-                            a.copy(
-                                smokingMonthly = 0.0, alcoholMonthly = 0.0,
-                                bettingMonthly = 0.0, impulseMonthly = 0.0,
-                                reduceHabits = emptyList()
-                            )
-                        )
-                    }
-                }
+                onTap = onTap,
+                onYes = { /* mostra a lista de hábitos abaixo */ },
+                onNo = onNo
             )
             InterviewAnswers.HABITS
                 .filter { it.first != "assinaturas" }
@@ -1146,6 +1198,7 @@ private fun StepContent(
                     CheckRow(
                         label = label,
                         checked = key in pickedHabits,
+                        onTap = onTap,
                         onChecked = { checked ->
                             onPickedHabits(
                                 if (checked) pickedHabits + key
@@ -1180,7 +1233,8 @@ private fun StepContent(
                         CheckRow(
                             label = "Quero ajuda para reduzir",
                             checked = key in a.reduceHabits,
-                            onChecked = { checked ->
+                            onTap = onTap,
+                        onChecked = { checked ->
                                 update(
                                     a.copy(
                                         reduceHabits = if (checked) {
@@ -1198,13 +1252,16 @@ private fun StepContent(
         Step.Card -> {
             Ask(
                 "Você tem cartão de crédito?",
-                "Se tem, me conta a situação real: já está gasto? " +
-                    "Assim eu sei seu limite livre de verdade."
+                "Se tem, me conta a real: ele já está gasto? " +
+                    "Quero saber seu limite livre de verdade, não o " +
+                    "número bonito do aplicativo do banco."
             )
             YesNoRow(
                 yesLabel = "Tenho cartão",
                 noLabel = "Não tenho",
-                onAnswer = { yes -> update(a.copy(hasCard = yes)) }
+                onTap = onTap,
+                onYes = { update(a.copy(hasCard = true)) },
+                onNo = onNo
             )
             if (a.hasCard) {
                 MoneyField("Limite total", a.cardLimit) {
@@ -1251,20 +1308,18 @@ private fun StepContent(
         }
         Step.Debt -> {
             Ask(
-                "Você tem alguma dívida?",
+                "E dívida, você tem alguma?",
                 "Empréstimo, fiado, parcelamento fora do cartão. " +
-                    "Sem vergonha: saber o tamanho é o primeiro passo."
+                    "Sem vergonha: saber o tamanho exato é o " +
+                    "primeiro passo pra sair dela."
             )
             var hasDebt by remember { mutableStateOf(a.debtTotal > 0) }
             YesNoRow(
                 yesLabel = "Tenho dívida",
                 noLabel = "Não tenho",
-                onAnswer = { yes ->
-                    hasDebt = yes
-                    if (!yes) {
-                        update(a.copy(debtTotal = 0.0, debtMonthlyPayment = 0.0))
-                    }
-                }
+                onTap = onTap,
+                onYes = { hasDebt = true },
+                onNo = onNo
             )
             if (hasDebt) {
                 MoneyField("Quanto você deve no total?", a.debtTotal) {
@@ -1276,11 +1331,18 @@ private fun StepContent(
             }
         }
         Step.Goal -> {
-            Ask("Você tem alguma meta?")
+            Ask(
+                "Tem alguma conquista no seu radar?",
+                "Uma moto, um celular, uma viagem, sair do " +
+                    "aluguel... Se ainda não tem, toca em \"Ainda " +
+                    "não\" — a gente descobre junto depois."
+            )
             YesNoRow(
                 yesLabel = "Tenho uma meta",
                 noLabel = "Ainda não",
-                onAnswer = { yes -> update(a.copy(hasGoal = yes)) }
+                onTap = onTap,
+                onYes = { update(a.copy(hasGoal = true)) },
+                onNo = onNo
             )
             if (a.hasGoal) {
                 OutlinedTextField(
@@ -1301,9 +1363,9 @@ private fun StepContent(
         Step.GoalPath -> {
             Ask(
                 "Como você quer conseguir ${a.goalName.ifBlank { "sua meta" }}?",
-                "Cada caminho tem um custo diferente. Eu monto as " +
-                    "contas do caminho que você escolher — sem inventar " +
-                    "taxa de juros."
+                "Juntar à vista, financiar, consórcio: cada " +
+                    "caminho tem um preço escondido diferente. Eu " +
+                    "monto as contas do seu — sem inventar taxa."
             )
             ChoiceChips(
                 listOf(
@@ -1316,7 +1378,8 @@ private fun StepContent(
                     "nao_sei" to "Ainda não sei"
                 ),
                 selected = a.goalPath,
-                onSelect = { update(a.copy(goalPath = it)) }
+                onTap = onTap,
+                    onSelect = { update(a.copy(goalPath = it)) }
             )
             MoneyField(
                 "Quanto você consegue guardar por mês para ela?",
@@ -1364,7 +1427,8 @@ private fun StepContent(
                             "12" to "1 ano", "24" to "2 anos"
                         ),
                         selected = a.goalMonths.toString(),
-                        onSelect = {
+                        onTap = onTap,
+                    onSelect = {
                             update(a.copy(goalMonths = it.toInt()))
                         }
                     )
@@ -1388,8 +1452,10 @@ private fun StepContent(
         }
         Step.Objective -> {
             Ask(
-                "Para fechar o essencial: o que você mais quer?",
-                "Isso me ajuda a te aconselhar do seu jeito."
+                "Antes dos números: o que você quer conquistar?",
+                "Pensa no que te tira o sono ou no sonho que você " +
+                    "adiou. É pra isso que seu dinheiro devia trabalhar " +
+                    "— o resto da conversa serve a esse objetivo."
             )
             ChoiceChips(
                 listOf(
@@ -1402,9 +1468,13 @@ private fun StepContent(
                         "Só organizar e enxergar para onde vai"
                 ),
                 selected = a.improveFocus,
-                onSelect = { update(a.copy(improveFocus = it)) }
+                onTap = onTap,
+                    onSelect = { update(a.copy(improveFocus = it)) }
             )
-            Text("Como você se sente com seu dinheiro hoje?", color = AtlasTextPrimary)
+            Text(
+                "E hoje, como você se sente com seu dinheiro?",
+                color = AtlasTextPrimary
+            )
             ChoiceChips(
                 listOf(
                     "apertado" to "Apertado 😖",
@@ -1412,18 +1482,18 @@ private fun StepContent(
                     "sobrando" to "Sobrando 😌"
                 ),
                 selected = a.feeling,
-                onSelect = { update(a.copy(feeling = it)) }
+                onTap = onTap,
+                    onSelect = { update(a.copy(feeling = it)) }
             )
         }
         Step.OptionalGate -> {
             Ask(
                 "Quer que eu te conheça melhor?",
-                "O essencial já foi. Se quiser, são mais algumas " +
-                    "perguntas rápidas (contas detalhadas, assinaturas, " +
-                    "fim de semana típico, família, cuidados, reserva) " +
-                    "para meu retrato ficar ainda mais preciso. " +
-                    "Dá para pular o bloco inteiro e fazer depois no " +
-                    "check-in do mês, uma de cada vez."
+                "O essencial eu já entendi. Se topar, são mais " +
+                    "umas perguntas rápidas — contas, assinaturas, " +
+                    "fim de semana, reserva — e meu retrato fica " +
+                    "cirúrgico. Se não, sem problema: a gente vê " +
+                    "seu retrato agora e completa depois, aos poucos."
             )
             Button(
                 onClick = { onOptional(true) },
@@ -1444,9 +1514,15 @@ private fun StepContent(
         }
         Step.BillsDetail -> {
             Ask(
-                "Quais contas da casa você paga?",
-                "Marca só as suas; o resto eu ignoro."
+                "Quais contas da casa caem no seu nome?",
+                "Água, luz, internet, celular — marca só as suas. " +
+                    "Se nenhuma é sua, toca em \"Não pago nenhuma\" " +
+                    "e a gente segue."
             )
+            OutlinedButton(
+                onClick = { onTap(); onNo() },
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            ) { Text("Não pago nenhuma", fontWeight = FontWeight.Bold) }
             listOf(
                 "agua" to "Água", "luz" to "Luz",
                 "internet" to "Internet", "celular" to "Celular"
@@ -1454,7 +1530,8 @@ private fun StepContent(
                 CheckRow(
                     label = label,
                     checked = key in pickedBills,
-                    onChecked = { checked ->
+                    onTap = onTap,
+                        onChecked = { checked ->
                         onPickedBills(
                             if (checked) pickedBills + key
                             else pickedBills - key
@@ -1495,8 +1572,9 @@ private fun StepContent(
         }
         Step.Subscriptions -> {
             Ask(
-                "Você paga assinaturas todo mês?",
-                "Streaming, música, apps..."
+                "Tem assinatura pingando todo mês?",
+                "Streaming, música, aplicativo esquecido... " +
+                    "Aquele débito que você só lembra quando vê o extrato."
             )
             var paysSubs by remember {
                 mutableStateOf(a.subscriptionsMonthly > 0)
@@ -1504,10 +1582,9 @@ private fun StepContent(
             YesNoRow(
                 yesLabel = "Pago assinaturas",
                 noLabel = "Não pago",
-                onAnswer = { yes ->
-                    paysSubs = yes
-                    if (!yes) update(a.copy(subscriptionsMonthly = 0.0))
-                }
+                onTap = onTap,
+                onYes = { paysSubs = true },
+                onNo = onNo
             )
             if (paysSubs) {
                 MoneyField(
@@ -1518,9 +1595,9 @@ private fun StepContent(
         }
         Step.Weekend -> {
             Ask(
-                "Num fim de semana típico, quanto você gasta?",
+                "Num fim de semana normal, quanto sai?",
                 "Rolê, lanche, transporte do lazer — sem contar " +
-                    "bebida/apostas que você já me contou."
+                    "o que você já me contou nos hábitos."
             )
             var spendsWeekend by remember {
                 mutableStateOf(a.weekendSpend > 0)
@@ -1528,10 +1605,9 @@ private fun StepContent(
             YesNoRow(
                 yesLabel = "Gasto no fim de semana",
                 noLabel = "Não gasto",
-                onAnswer = { yes ->
-                    spendsWeekend = yes
-                    if (!yes) update(a.copy(weekendSpend = 0.0))
-                }
+                onTap = onTap,
+                onYes = { spendsWeekend = true },
+                onNo = onNo
             )
             if (spendsWeekend) {
                 MoneyField("Por fim de semana", a.weekendSpend) {
@@ -1545,7 +1621,24 @@ private fun StepContent(
             }
         }
         Step.PersonalCare -> {
-            Ask("Cuidados pessoais e remédios: quanto sai por mês?")
+            Ask(
+                "E pra cuidar de você, sai quanto?",
+                "Barbeiro, salão, higiene, remédio — o básico pra " +
+                    "se sentir bem. Se não sai nada, fala não."
+            )
+            var hasCare by remember {
+                mutableStateOf(
+                    a.personalCareMonthly > 0 || a.medicineMonthly > 0
+                )
+            }
+            YesNoRow(
+                yesLabel = "Sai sim",
+                noLabel = "Não gasto com isso",
+                onTap = onTap,
+                onYes = { hasCare = true },
+                onNo = onNo
+            )
+            if (hasCare) {
             MoneyField(
                 "Barbeiro, higiene, cuidados",
                 a.personalCareMonthly
@@ -1553,43 +1646,53 @@ private fun StepContent(
             MoneyField("Remédios / saúde", a.medicineMonthly) {
                 update(a.copy(medicineMonthly = it))
             }
-            Text(
-                "Não gasta com isso? Deixa zerado e continua.",
-                color = AtlasTextSecondary,
-                style = MaterialTheme.typography.bodySmall
-            )
+            }
         }
         Step.FamilyChurch -> {
             Ask(
-                "Você ajuda a família ou contribui com igreja?",
-                "Presentes, ajuda em casa, dízimo/oferta — só se " +
-                    "fizer sentido para você. Pode pular sem problema."
+                "Você ajuda alguém todo mês?",
+                "Família, presentes, igreja, dízimo — só se fizer " +
+                    "sentido pra você. Se não ajuda, fala não sem culpa."
             )
+            var helps by remember {
+                mutableStateOf(a.familyHelpMonthly > 0 || a.churchMonthly > 0)
+            }
+            YesNoRow(
+                yesLabel = "Ajudo sim",
+                noLabel = "Não ajudo",
+                onTap = onTap,
+                onYes = { helps = true },
+                onNo = onNo
+            )
+            if (helps) {
             MoneyField("Ajuda à família / presentes por mês", a.familyHelpMonthly) {
                 update(a.copy(familyHelpMonthly = it))
             }
             MoneyField("Igreja / dízimo por mês", a.churchMonthly) {
                 update(a.copy(churchMonthly = it))
             }
+            }
         }
         Step.Clothes -> {
-            Ask("Roupas e calçados: com que frequência você compra?")
+            Ask(
+                "Roupa e calçado: você compra com que frequência?",
+                "Tem gente que compra todo mês, tem gente que só " +
+                    "no aniversário. Sem resposta errada."
+            )
             var buysClothes by remember {
                 mutableStateOf(a.clothesTimesPerYear > 0)
             }
             YesNoRow(
                 yesLabel = "Compro de vez em quando",
                 noLabel = "Quase nunca",
-                onAnswer = { yes ->
-                    buysClothes = yes
-                    if (!yes) {
-                        update(
-                            a.copy(clothesTimesPerYear = 0.0, clothesTicket = 0.0)
-                        )
-                    } else if (a.clothesTimesPerYear == 0.0) {
-                        update(a.copy(clothesTimesPerYear = 4.0))
-                    }
-                }
+                onTap = onTap,
+                onYes = {
+                        buysClothes = true
+                        if (a.clothesTimesPerYear == 0.0) {
+                            update(a.copy(clothesTimesPerYear = 4.0))
+                        }
+                    },
+                onNo = onNo
             )
             if (buysClothes) {
                 NumberField(
@@ -1609,21 +1712,23 @@ private fun StepContent(
             }
         }
         Step.KidsPets -> {
-            Ask("Você tem filhos ou pets com gasto seu?")
+            Ask(
+                "Tem filho ou pet dependendo de você?",
+                "Quem tem sabe: é um gasto que não negocia. " +
+                    "Se não tem, toca em \"Não tenho\"."
+            )
             YesNoRow(
                 yesLabel = "Tenho",
                 noLabel = "Não tenho",
-                onAnswer = { yes ->
-                    if (!yes) {
-                        onPickedKidsPets(emptySet())
-                        update(a.copy(kidsMonthly = 0.0, petsMonthly = 0.0))
-                    }
-                }
+                onTap = onTap,
+                onYes = { /* marca filhos/pets abaixo */ },
+                onNo = onNo
             )
             CheckRow(
                 label = "Filhos",
                 checked = "filhos" in pickedKidsPets,
-                onChecked = { checked ->
+                onTap = onTap,
+                        onChecked = { checked ->
                     onPickedKidsPets(
                         if (checked) pickedKidsPets + "filhos"
                         else pickedKidsPets - "filhos"
@@ -1639,7 +1744,8 @@ private fun StepContent(
             CheckRow(
                 label = "Pets",
                 checked = "pets" in pickedKidsPets,
-                onChecked = { checked ->
+                onTap = onTap,
+                        onChecked = { checked ->
                     onPickedKidsPets(
                         if (checked) pickedKidsPets + "pets"
                         else pickedKidsPets - "pets"
@@ -1655,26 +1761,37 @@ private fun StepContent(
         }
         Step.WorkUnexpected -> {
             Ask(
-                "Você gasta para trabalhar? E imprevistos?",
-                "Uniforme, ferramentas, lanche no trabalho. E aquela " +
-                    "média de imprevisto que sempre aparece."
+                "Trabalhar te custa alguma coisa?",
+                "Uniforme, ferramenta, lanche no trabalho — e aquele " +
+                    "imprevisto que sempre aparece. Se não custa, fala não."
             )
+            var hasWorkCosts by remember {
+                mutableStateOf(
+                    a.workCostsMonthly > 0 || a.unexpectedMonthly > 0
+                )
+            }
+            YesNoRow(
+                yesLabel = "Custa sim",
+                noLabel = "Não gasto com isso",
+                onTap = onTap,
+                onYes = { hasWorkCosts = true },
+                onNo = onNo
+            )
+            if (hasWorkCosts) {
             MoneyField("Custos para trabalhar por mês", a.workCostsMonthly) {
                 update(a.copy(workCostsMonthly = it))
             }
             MoneyField("Imprevistos por mês (média)", a.unexpectedMonthly) {
                 update(a.copy(unexpectedMonthly = it))
             }
-            Text(
-                "Não tem esses gastos? Deixa zerado e continua.",
-                color = AtlasTextSecondary,
-                style = MaterialTheme.typography.bodySmall
-            )
+            }
         }
         Step.Emergency -> {
             Ask(
-                "Tem algum dinheiro guardado para emergência?",
-                "Reserva para imprevisto. Pode ser zero, sem problema."
+                "Se der um imprevisto amanhã, você se segura?",
+                "Algum dinheiro guardado pra emergência. Pode " +
+                    "ser zero, sem problema — é pra isso que a " +
+                    "gente vai montar um plano."
             )
             var hasReserve by remember {
                 mutableStateOf(a.emergencySaved > 0)
@@ -1682,10 +1799,9 @@ private fun StepContent(
             YesNoRow(
                 yesLabel = "Tenho guardado",
                 noLabel = "Ainda não",
-                onAnswer = { yes ->
-                    hasReserve = yes
-                    if (!yes) update(a.copy(emergencySaved = 0.0))
-                }
+                onTap = onTap,
+                onYes = { hasReserve = true },
+                onNo = onNo
             )
             if (hasReserve) {
                 MoneyField("Reserva guardada hoje", a.emergencySaved) {
@@ -1765,6 +1881,8 @@ private fun PortraitStep(
     onOpenSettings: () -> Unit
 ) {
     val p = InterviewLogic.portrait(answers)
+    val context = LocalContext.current
+    var hideValues by remember { mutableStateOf(true) }
     Ask(
         if (answers.preferredName.isNotBlank()) {
             "Seu retrato financeiro, ${answers.preferredName}"
@@ -1887,6 +2005,55 @@ private fun PortraitStep(
         }
     }
 
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = AtlasCardElevated)
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Gostou do retrato? Compartilha",
+                color = AtlasTextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "Por padrão os valores vão ocultos, só os " +
+                    "percentuais. Você escolhe se quer mostrar.",
+                color = AtlasTextSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Ocultar valores",
+                    color = AtlasTextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = hideValues,
+                    onCheckedChange = { hideValues = it }
+                )
+            }
+            Button(
+                onClick = {
+                    shareText(
+                        context,
+                        ShareText.portraitShare(answers, hideValues)
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AtlasGreen, contentColor = AtlasBlack
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Compartilhar meu retrato", fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = { shareText(context, ShareText.INVITE_TEXT) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Indicar o Atlas pra um amigo") }
+        }
+    }
+
     Text(
         "Seu plano inicial",
         style = MaterialTheme.typography.titleMedium,
@@ -1971,50 +2138,146 @@ private fun PortraitRow(
     }
 }
 
-/** Pergunta lida em voz alta (TTS) em cada tela. */
-private fun spokenPrompt(step: Step, complement: Boolean): String =
-    when (step) {
+/** Compartilha texto pelo Android, para onde a pessoa quiser. */
+private fun shareText(context: Context, text: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    runCatching {
+        context.startActivity(
+            Intent.createChooser(intent, "Compartilhar")
+        )
+    }
+}
+
+/**
+ * Pergunta lida em voz alta: texto de conversa, não o texto curto
+ * da tela. Começa reagindo à resposta anterior e termina dizendo
+ * como responder — inclusive que "não" é resposta completa.
+ */
+private fun spokenPrompt(
+    step: Step,
+    a: InterviewAnswers,
+    complement: Boolean
+): String {
+    val reaction = InterviewFlow.reactionFor(step, a)
+    val question = when (step) {
         Step.Welcome -> if (complement) {
-            "Vamos completar seu perfil? São só umas perguntas novas, " +
-                "rapidinho."
+            "Vamos completar seu perfil? São só umas perguntas " +
+                "novas, rapidinho, e eu já te mostro o retrato " +
+                "atualizado."
         } else {
-            "Oi, eu sou o Atlas. Vou te fazer poucas perguntas, uma " +
-                "de cada vez. Pode responder tocando ou falando."
+            "Oi, eu sou o Atlas. Sou o assistente financeiro que " +
+                "te conhece por conversa, sabe quanto você tem e " +
+                "quanto falta entrar, e guarda seus dados só no " +
+                "seu celular. Vou te fazer poucas perguntas, uma " +
+                "de cada vez. Pode responder tocando na tela, ou " +
+                "falando no microfone."
         }
-        Step.Income -> "Você trabalha? Quanto entra por mês?"
-        Step.Vouchers -> "Você recebe vale alimentação ou transporte? " +
-            "Se não recebe, é só falar não."
-        Step.ReceivedBalance -> "O que já caiu neste mês? " +
-            "E quanto você tem hoje?"
-        Step.Housing -> "Você mora sozinho? Quanto sai de moradia?"
-        Step.DailyFood -> "Comida de verdade: onde você come no " +
-            "dia a dia? Lanche e delivery eu pergunto separado."
-        Step.Fair -> "Você faz feira ou mercado? Se não faz, fala não."
-        Step.SnacksDelivery -> "E lanche ou iFood, você gasta com " +
-            "isso? Se não gasta, fala não."
-        Step.Transport -> "Como você se locomove? Quanto sai de transporte?"
-        Step.Habit -> "Você tem algum vício ou hábito que pesa no " +
-            "bolso? Se não tem, fala não tenho."
-        Step.Card -> "Você tem cartão de crédito? Se não tem, fala não."
-        Step.Debt -> "Você tem alguma dívida? Se não tem, fala não."
-        Step.Goal -> "Você tem alguma meta?"
-        Step.GoalPath -> "Como você quer conseguir sua meta? " +
-            "Juntando à vista, financiamento, consórcio ou outro jeito?"
-        Step.Objective -> "O que você mais quer melhorar no seu dinheiro?"
-        Step.OptionalGate -> "Quer que eu te conheça melhor? São mais " +
-            "algumas perguntas rápidas, ou a gente vê seu retrato agora."
-        Step.BillsDetail -> "Quais contas da casa você paga?"
-        Step.Subscriptions -> "Você paga assinaturas todo mês?"
-        Step.Weekend -> "Num fim de semana típico, quanto você gasta?"
-        Step.PersonalCare -> "Cuidados pessoais e remédios: quanto " +
-            "sai por mês?"
-        Step.FamilyChurch -> "Você ajuda a família ou contribui com igreja?"
-        Step.Clothes -> "Roupas e calçados: com que frequência você compra?"
-        Step.KidsPets -> "Você tem filhos ou pets com gasto seu?"
-        Step.WorkUnexpected -> "Você gasta para trabalhar? E imprevistos?"
-        Step.Emergency -> "Tem algum dinheiro guardado para emergência?"
+        Step.Objective ->
+            "Antes dos números, me conta: o que você quer " +
+                "conquistar? O que te tira o sono, ou o sonho que " +
+                "você adiou? Escolhe na tela a opção que mais " +
+                "parece com você."
+        Step.Income ->
+            "De onde vem seu dinheiro? Salário, bico, benefício, " +
+                "ajuda da família, vale tudo. Escolhe na tela e me " +
+                "diz quanto entra por mês, mais ou menos."
+        Step.Vouchers ->
+            "Junto disso, vem algum vale? Vale alimentação, ou " +
+                "vale transporte? Se não recebe, é só falar não, " +
+                "que a gente segue."
+        Step.ReceivedBalance ->
+            "Agora me conta o que já caiu na sua mão neste mês, " +
+                "e quanto você tem hoje, mais ou menos. Assim eu " +
+                "sei o que já é seu, e o que ainda falta entrar."
+        Step.Housing ->
+            "E a casa, você mora sozinho? Se mora, quanto é o " +
+                "aluguel? Se divide com alguém, me diz só a sua " +
+                "parte. Se não paga moradia, fala não."
+        Step.DailyFood ->
+            "Num dia normal, como você come? Comida de verdade, " +
+                "tá? Marmita, prato feito, restaurante, ou comida " +
+                "de casa. Lanche e delivery a gente separa já já."
+        Step.Fair ->
+            "Você faz feira, ou mercado, pra casa? Se faz, com " +
+                "que frequência, e quanto gasta por vez? Se quem " +
+                "faz é outra pessoa, fala não faço."
+        Step.SnacksDelivery ->
+            "E o lanche, o iFood da preguiça? Você gasta com " +
+                "isso? Se não gasta, fala não gasto, sem vergonha, " +
+                "que eu já sigo pra próxima."
+        Step.Transport ->
+            "Como você vai e volta todo dia? Ônibus, moto, " +
+                "carro, aplicativo, ou a pé? E quanto isso te " +
+                "custa, mais ou menos?"
+        Step.Habit ->
+            "Agora uma pergunta sem julgamento, prometo. Tem " +
+                "algum hábito que pesa no seu bolso? Cigarro, " +
+                "bebida, aposta, compra por impulso? Se não tem " +
+                "nenhum, fala não tenho."
+        Step.Card ->
+            "Você tem cartão de crédito? Se tem, me conta a " +
+                "real: ele já está gasto? Quanto do limite já " +
+                "foi? Se não tem cartão, fala não tenho."
+        Step.Debt ->
+            "E dívida, você tem alguma? Empréstimo, fiado, " +
+                "parcelamento fora do cartão. Se não deve nada, " +
+                "fala não tenho, que é uma ótima notícia."
+        Step.Goal ->
+            "Tem alguma conquista no seu radar? Uma moto, um " +
+                "celular, uma viagem, sair do aluguel? Se ainda " +
+                "não tem, fala ainda não, sem problema."
+        Step.GoalPath ->
+            "E como você imagina conseguir isso? Juntando pra " +
+                "comprar à vista, financiamento, consórcio, ou " +
+                "outro jeito? Cada caminho tem um preço escondido, " +
+                "e eu monto as contas pra você."
+        Step.OptionalGate ->
+            "Pronto, o essencial eu já entendi. Quer que eu te " +
+                "conheça melhor, com mais umas perguntas rápidas? " +
+                "Ou prefere ver seu retrato agora? Pode falar sim, " +
+                "ou não."
+        Step.BillsDetail ->
+            "Quais contas da casa caem no seu nome? Água, luz, " +
+                "internet, celular. Se nenhuma é sua, fala não " +
+                "pago nenhuma."
+        Step.Subscriptions ->
+            "Tem assinatura pingando todo mês? Streaming, " +
+                "música, aplicativo esquecido. Se não paga nada " +
+                "disso, fala não pago."
+        Step.Weekend ->
+            "Num fim de semana normal, quanto sai do seu bolso? " +
+                "Rolê, lanche, transporte do lazer. Se não gasta, " +
+                "fala não gasto."
+        Step.PersonalCare ->
+            "E pra cuidar de você, sai quanto? Barbeiro, salão, " +
+                "higiene, remédio. Se não sai nada, fala não gasto."
+        Step.FamilyChurch ->
+            "Você ajuda alguém todo mês? Família, presentes, " +
+                "igreja. Se não ajuda, fala não ajudo, sem culpa."
+        Step.Clothes ->
+            "Roupa e calçado, você compra com que frequência? " +
+                "Se quase nunca compra, fala não."
+        Step.KidsPets ->
+            "Tem filho, ou pet, dependendo de você? Se não tem, " +
+                "fala não tenho."
+        Step.WorkUnexpected ->
+            "Trabalhar te custa alguma coisa? Uniforme, " +
+                "ferramenta, lanche no trabalho. Se não custa, " +
+                "fala não gasto."
+        Step.Emergency ->
+            "Última pergunta. Se der um imprevisto amanhã, você " +
+                "tem algum dinheiro guardado pra se segurar? Se " +
+                "ainda não tem, fala ainda não, que a gente monta " +
+                "esse plano juntos."
         Step.Portrait -> "Seu retrato financeiro ficou pronto."
     }
+    return listOf(reaction, question)
+        .filter { it.isNotBlank() }
+        .joinToString(" ")
+}
 
 /** O que a resposta falada vai preencher, para confirmar na tela. */
 private fun describeSpoken(step: Step, heard: SpokenAnswer): String {
@@ -2031,128 +2294,5 @@ private fun describeSpoken(step: Step, heard: SpokenAnswer): String {
         heard.yes == true -> "Entendi como SIM nesta pergunta."
         else -> "Não entendi direito. Você pode corrigir nos botões " +
             "ou tentar falar de novo."
-    }
-}
-
-/** Aplica a resposta falada confirmada na pergunta atual. */
-private fun applySpoken(
-    step: Step,
-    a: InterviewAnswers,
-    heard: SpokenAnswer,
-    update: (InterviewAnswers) -> Unit,
-    onPickedHabits: (Set<String>) -> Unit
-) {
-    val amount = heard.amount ?: 0.0
-    val no = heard.yes == false
-    when (step) {
-        Step.Income -> if (amount > 0) {
-            update(
-                if (a.works) a.copy(salary = amount)
-                else a.copy(extraIncome = amount)
-            )
-        }
-        Step.Vouchers -> if (no) {
-            update(a.copy(foodVoucher = 0.0, transportVoucher = 0.0))
-        } else if (amount > 0) {
-            update(a.copy(foodVoucher = amount))
-        }
-        Step.ReceivedBalance -> if (amount > 0) {
-            update(a.copy(initialBalance = amount))
-        }
-        Step.Housing -> update(
-            a.copy(
-                livesAlone = heard.livesAlone ?: a.livesAlone,
-                housing = if (amount > 0) amount else a.housing
-            )
-        )
-        Step.DailyFood -> if (amount > 0) {
-            update(a.copy(dailyFoodCost = amount))
-        }
-        Step.Fair -> if (no) {
-            update(
-                a.copy(
-                    fairFrequency = "nao", fairAmount = 0.0,
-                    fairMyShare = 0.0, groceries = 0.0
-                )
-            )
-        } else if (amount > 0) {
-            update(
-                a.copy(
-                    fairAmount = amount,
-                    fairFrequency = a.fairFrequency.ifBlank { "semanal" }
-                )
-            )
-        }
-        Step.SnacksDelivery -> if (no) {
-            update(
-                a.copy(
-                    deliveryTimesPerWeek = 0.0, deliveryTicket = 0.0,
-                    snacksMonthly = 0.0, reduceDelivery = false
-                )
-            )
-        } else if (amount > 0) {
-            update(a.copy(snacksMonthly = amount))
-        }
-        Step.Transport -> if (no) {
-            update(
-                a.copy(
-                    transportMode = "A pé/bike", transport = 0.0,
-                    transportPerDay = 0.0, fuelMonthly = 0.0
-                )
-            )
-        } else if (amount > 0) {
-            update(a.copy(transport = amount))
-        }
-        Step.Habit -> if (no) {
-            onPickedHabits(emptySet())
-            update(
-                a.copy(
-                    smokingMonthly = 0.0, alcoholMonthly = 0.0,
-                    bettingMonthly = 0.0, impulseMonthly = 0.0,
-                    reduceHabits = emptyList()
-                )
-            )
-        }
-        Step.Card -> update(a.copy(hasCard = !no))
-        Step.Debt -> if (no) {
-            update(a.copy(debtTotal = 0.0, debtMonthlyPayment = 0.0))
-        } else if (amount > 0) {
-            update(a.copy(debtTotal = amount))
-        }
-        Step.Goal -> if (no) {
-            update(a.copy(hasGoal = false))
-        } else if (amount > 0) {
-            update(a.copy(hasGoal = true, goalTarget = amount))
-        }
-        Step.GoalPath -> if (amount > 0) {
-            update(a.copy(goalMonthlySaving = amount))
-        }
-        Step.Subscriptions -> update(
-            a.copy(subscriptionsMonthly = if (no) 0.0 else amount)
-        )
-        Step.Weekend -> update(
-            a.copy(weekendSpend = if (no) 0.0 else amount)
-        )
-        Step.PersonalCare -> if (amount > 0) {
-            update(a.copy(personalCareMonthly = amount))
-        }
-        Step.FamilyChurch -> if (amount > 0) {
-            update(a.copy(familyHelpMonthly = amount))
-        }
-        Step.Clothes -> if (no) {
-            update(a.copy(clothesTimesPerYear = 0.0, clothesTicket = 0.0))
-        } else if (amount > 0) {
-            update(a.copy(clothesTicket = amount))
-        }
-        Step.KidsPets -> if (no) {
-            update(a.copy(kidsMonthly = 0.0, petsMonthly = 0.0))
-        }
-        Step.WorkUnexpected -> if (amount > 0) {
-            update(a.copy(workCostsMonthly = amount))
-        }
-        Step.Emergency -> update(
-            a.copy(emergencySaved = if (no) 0.0 else amount)
-        )
-        else -> Unit
     }
 }

@@ -39,6 +39,20 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { settings.setVoiceInterview(enabled) }
     }
 
+    val ttsVoiceName = settings.ttsVoiceName
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    fun setTtsVoiceName(name: String) {
+        viewModelScope.launch { settings.setTtsVoiceName(name) }
+    }
+
+    val premiumInterest = settings.premiumInterest
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setPremiumInterest(interested: Boolean) {
+        viewModelScope.launch { settings.setPremiumInterest(interested) }
+    }
+
     val initialBalance = settings.initialBalance
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
