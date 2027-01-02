@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,6 +39,8 @@ fun DashboardScreen(
     onNavigateToTransactions: () -> Unit = {},
     onNavigateToCards: () -> Unit = {},
     onNavigateToPlanning: () -> Unit = {},
+    onNavigateToInterview: () -> Unit = {},
+    onNavigateToAi: () -> Unit = {},
     viewModel: DashboardViewModel = viewModel()
 ) {
     val balance by viewModel.balance.collectAsState()
@@ -50,6 +54,8 @@ fun DashboardScreen(
     val bills by viewModel.bills.collectAsState()
     val cards by viewModel.cards.collectAsState()
     val initialBalance by viewModel.initialBalance.collectAsState()
+    val aiConfigured by viewModel.aiConfigured.collectAsState()
+    val needsComplement by viewModel.needsInterviewComplement.collectAsState()
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     Scaffold(
@@ -96,7 +102,12 @@ fun DashboardScreen(
                 onQuickLaunch = onNavigateToTransactions,
                 onMarkReceived = { viewModel.markIncomeReceived(it) },
                 onOpenCards = onNavigateToCards,
-                onOpenPlanning = onNavigateToPlanning
+                onOpenPlanning = onNavigateToPlanning,
+                aiConfigured = aiConfigured,
+                needsComplement = needsComplement,
+                onOpenSettings = onNavigateToSettings,
+                onOpenInterview = onNavigateToInterview,
+                onOpenAi = onNavigateToAi
             )
             return@Scaffold
         }
@@ -587,7 +598,12 @@ private fun SimpleHome(
     onQuickLaunch: () -> Unit,
     onMarkReceived: (com.atlasfinance.app.data.local.entity.BillEntity) -> Unit,
     onOpenCards: () -> Unit,
-    onOpenPlanning: () -> Unit
+    onOpenPlanning: () -> Unit,
+    aiConfigured: Boolean = false,
+    needsComplement: Boolean = false,
+    onOpenSettings: () -> Unit = {},
+    onOpenInterview: () -> Unit = {},
+    onOpenAi: () -> Unit = {}
 ) {
     val now = System.currentTimeMillis()
     val monthKey = Automation.monthKey(now)
@@ -659,7 +675,8 @@ private fun SimpleHome(
     val insight = insights.firstOrNull { it !in dismissed }
 
     Column(
-        modifier.fillMaxSize().padding(16.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Card(
@@ -797,6 +814,82 @@ private fun SimpleHome(
                     TextButton(onClick = { dismissed = dismissed + insight }) {
                         Text("Ok", color = AtlasGreen)
                     }
+                }
+            }
+        }
+
+        if (needsComplement) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = AtlasCardElevated
+                )
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Quer que eu entenda seus gastos de verdade?",
+                        color = AtlasTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "São só umas perguntas novas — comida do dia " +
+                            "a dia, feira e como quer atingir sua meta. " +
+                            "Você pode responder falando.",
+                        color = AtlasTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        onClick = onOpenInterview,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AtlasGreen,
+                            contentColor = AtlasBlack
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Completar meu perfil") }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = AtlasCard)
+        ) {
+            Row(
+                Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (aiConfigured) "🤖 IA do Atlas: ligada"
+                        else "🤖 IA do Atlas: desligada",
+                        color = if (aiConfigured) AtlasGreen
+                        else AtlasTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (aiConfigured) {
+                            "Pergunte sobre seus gastos, meta e compras."
+                        } else {
+                            "Opcional e grátis: crie a chave em " +
+                                "console.groq.com/keys e cole nas " +
+                                "Configurações (só no app)."
+                        },
+                        color = AtlasTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                TextButton(
+                    onClick = if (aiConfigured) onOpenAi else onOpenSettings
+                ) {
+                    Text(
+                        if (aiConfigured) "Conversar" else "Ligar IA",
+                        color = AtlasGreen
+                    )
                 }
             }
         }

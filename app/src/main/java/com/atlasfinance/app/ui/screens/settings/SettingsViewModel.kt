@@ -32,6 +32,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { settings.setSimpleMode(enabled) }
     }
 
+    val voiceInterviewEnabled = settings.voiceInterviewEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setVoiceInterview(enabled: Boolean) {
+        viewModelScope.launch { settings.setVoiceInterview(enabled) }
+    }
+
     val initialBalance = settings.initialBalance
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 

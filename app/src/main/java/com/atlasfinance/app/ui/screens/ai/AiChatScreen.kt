@@ -25,11 +25,13 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiChatScreen(
+    onOpenSettings: () -> Unit = {},
     viewModel: AiChatViewModel = viewModel()
 ) {
     val messages by viewModel.messages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
+    val aiConfigured by viewModel.aiConfigured.collectAsState()
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -50,7 +52,11 @@ fun AiChatScreen(
                         Column {
                             Text("Inteligência Atlas", fontWeight = FontWeight.Bold)
                             Text(
-                                "Análise estratégica das suas finanças",
+                                if (aiConfigured) {
+                                    "IA ligada · análise das suas finanças"
+                                } else {
+                                    "IA desligada · toque para ligar grátis"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AtlasTextSecondary
                             )
@@ -78,7 +84,7 @@ fun AiChatScreen(
             ) {
                 if (messages.isEmpty()) {
                     item {
-                        WelcomeCard()
+                        WelcomeCard(aiConfigured, onOpenSettings)
                     }
                 }
                 items(messages) { msg ->
@@ -199,7 +205,7 @@ fun AiChatScreen(
 }
 
 @Composable
-private fun WelcomeCard() {
+private fun WelcomeCard(aiConfigured, onOpenSettings) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -225,13 +231,34 @@ private fun WelcomeCard() {
                 color = AtlasTextSecondary
             )
             Spacer(Modifier.height(8.dp))
-            Text(
-                "Para ativar: crie uma chave gratuita em console.groq.com/keys " +
-                        "e cole em Configurações (só no app, nunca por chat). " +
-                        "Ao conversar, um resumo financeiro mínimo vai para o provedor escolhido.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AtlasYellow
-            )
+            if (aiConfigured) {
+                Text(
+                    "IA ligada ✓ Pergunte sobre seus gastos, sua meta " +
+                            "ou se vale a pena uma compra. Ao conversar, " +
+                            "um resumo financeiro mínimo vai para o " +
+                            "provedor que você escolheu.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AtlasGreen
+                )
+            } else {
+                Text(
+                    "A IA está desligada. Para ligar (grátis): crie " +
+                            "uma chave em console.groq.com/keys e cole " +
+                            "nas Configurações, só no app — nunca " +
+                            "mande a chave por chat.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AtlasYellow
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onOpenSettings,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AtlasGreen,
+                        contentColor = AtlasBlack
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Colar minha chave nas Configurações") }
+            }
         }
     }
 }

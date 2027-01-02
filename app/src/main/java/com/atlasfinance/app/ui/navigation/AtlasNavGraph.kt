@@ -172,10 +172,22 @@ fun AtlasNavGraph() {
                     onNavigateToCards = { navController.navigate(Screen.Cards.route) },
                     onNavigateToPlanning = {
                         navController.navigate(Screen.Planning.route)
+                    },
+                    onNavigateToInterview = {
+                        navController.navigate(Screen.Interview.route)
+                    },
+                    onNavigateToAi = {
+                        navController.navigate(Screen.Ai.route)
                     }
                 )
             }
-            composable(Screen.Ai.route) { AiChatScreen() }
+            composable(Screen.Ai.route) {
+                AiChatScreen(
+                    onOpenSettings = {
+                        navController.navigate(Screen.Settings.route)
+                    }
+                )
+            }
             composable(Screen.Transactions.route) { TransactionsScreen() }
             composable(Screen.Cards.route) { CardsScreen() }
             composable(Screen.Planning.route) { PlanningScreen() }
@@ -210,6 +222,9 @@ fun AtlasNavGraph() {
                     },
                     onBack = if (isFirstRun) null else {
                         { navController.popBackStack() }
+                    },
+                    onOpenSettings = {
+                        navController.navigate(Screen.Settings.route)
                     }
                 )
             }

@@ -219,7 +219,7 @@ fun ToolsScreen(
                             OutlinedButton(
                                 onClick = onOpenInterview,
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Meu perfil financeiro (entrevista)") }
+                            ) { Text("Meu perfil financeiro (completar entrevista)") }
                         }
                     }
                 }

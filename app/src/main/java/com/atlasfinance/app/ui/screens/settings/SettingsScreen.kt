@@ -50,6 +50,7 @@ fun SettingsScreen(
     val proactiveAlerts by viewModel.proactiveAlertsEnabled.collectAsState()
     val monthClose by viewModel.monthCloseEnabled.collectAsState()
     val simpleMode by viewModel.simpleMode.collectAsState()
+    val voiceInterview by viewModel.voiceInterviewEnabled.collectAsState()
     var keyInput by remember { mutableStateOf("") }
     var urlInput by remember { mutableStateOf("") }
     var modelInput by remember { mutableStateOf("") }
@@ -105,6 +106,28 @@ fun SettingsScreen(
                 colors = CardDefaults.cardColors(containerColor = AtlasCard)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        if (apiKey.isNotBlank()) {
+                            "🤖 IA do Atlas: ligada"
+                        } else {
+                            "🤖 IA do Atlas: desligada (opcional)"
+                        },
+                        color = if (apiKey.isNotBlank()) AtlasGreen
+                        else AtlasTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Para ligar (grátis): 1) crie uma chave em " +
+                            "console.groq.com/keys; 2) cole a chave no " +
+                            "campo abaixo, só aqui no app; 3) toque em " +
+                            "Salvar. Com a IA ligada, ela comenta seu " +
+                            "retrato da entrevista, sugere o caminho da " +
+                            "meta e responde dúvidas sobre seus gastos. " +
+                            "Sem chave, tudo continua funcionando com as " +
+                            "regras do app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
                     Text(
                         "O ATLAS usa a SUA chave de IA — não há chave embutida no app. " +
                                 "O padrão é a Groq, que é gratuita: crie uma chave em console.groq.com/keys " +
@@ -308,11 +331,13 @@ fun SettingsScreen(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "A entrevista inicial: renda, gastos do dia a dia, " +
-                            "hábitos, dívidas e meta. Refazer atualiza seu " +
-                            "retrato, o plano, os orçamentos e a meta — " +
-                            "sem duplicar nada. As respostas ficam só " +
-                            "neste aparelho.",
+                        "A entrevista: poucas perguntas, uma de cada " +
+                            "vez — renda, comida do dia a dia separada " +
+                            "de lanche, feira, hábitos, cartão, dívida " +
+                            "e meta com o caminho para conseguir. Quem " +
+                            "já fez só complementa o que falta, sem " +
+                            "repetir o resto e sem duplicar nada. As " +
+                            "respostas ficam só neste aparelho.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AtlasTextSecondary
                     )
@@ -322,7 +347,37 @@ fun SettingsScreen(
                             containerColor = AtlasGreen, contentColor = AtlasBlack
                         ),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Refazer entrevista") }
+                    ) { Text("Completar / refazer entrevista") }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Voz na entrevista",
+                                color = AtlasTextPrimary
+                            )
+                            Text(
+                                "O Atlas lê as perguntas e você pode " +
+                                    "responder falando (sim, não ou o " +
+                                    "valor). O reconhecimento é do " +
+                                    "próprio Android; nada de áudio é " +
+                                    "gravado ou enviado pelo app.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AtlasTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = voiceInterview,
+                            onCheckedChange = {
+                                viewModel.setVoiceInterview(it)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = AtlasGreen,
+                                checkedTrackColor = AtlasGreen.copy(0.4f)
+                            )
+                        )
+                    }
                 }
             }
 

@@ -144,4 +144,134 @@ class InterviewTest {
         // Retrato conta os vales como entrada (separados na tela inicial).
         assertEquals(4320.0, InterviewLogic.portrait(answers).income, 0.01)
     }
+
+    @Test
+    fun dailyFoodSeparateFromSnacksAndFair() {
+        val a = InterviewAnswers(
+            salary = 3000.0,
+            dailyFoodWhere = "restaurante",
+            mealsOutPerWeek = 5.0, mealTicket = 20.0, // 5x20x4,33=433
+            fairFrequency = "semanal", fairAmount = 150.0, // 649,50
+            deliveryTimesPerWeek = 1.0, deliveryTicket = 40.0,
+            snacksMonthly = 60.0
+        )
+        assertEquals(433.0, InterviewLogic.dailyFoodMonthly(a), 0.01)
+        assertEquals(649.5, InterviewLogic.fairMonthly(a), 0.01)
+        val p = InterviewLogic.portrait(a)
+        assertEquals(433.0, p.dailyFood, 0.01)
+        assertEquals(649.5, p.fair, 0.01)
+        // lanche+delivery separado da comida de verdade
+        assertEquals(40.0 * 4.33 + 60.0, p.snacksDelivery, 0.01)
+        // comida diária por dia x 30
+        val byDay = a.copy(
+            dailyFoodWhere = "misto", dailyFoodCost = 25.0,
+            mealsOutPerWeek = 0.0, mealTicket = 0.0
+        )
+        assertEquals(750.0, InterviewLogic.dailyFoodMonthly(byDay), 0.01)
+        // quem cozinha: comida do dia já está na feira, sem duplicar
+        val home = byDay.copy(dailyFoodWhere = "casa")
+        val homePortrait = InterviewLogic.portrait(home)
+        assertEquals(750.0, homePortrait.dailyFood, 0.01)
+        assertEquals(
+            homePortrait.essential + homePortrait.snacksDelivery,
+            homePortrait.totalOut, 0.01
+        )
+    }
+
+    @Test
+    fun fairByFrequencyAndShare() {
+        val weekly = InterviewAnswers(
+            fairFrequency = "semanal", fairAmount = 100.0
+        )
+        assertEquals(433.0, InterviewLogic.fairMonthly(weekly), 0.01)
+        val shared = weekly.copy(fairWho = "dividimos", fairMyShare = 60.0)
+        assertEquals(259.8, InterviewLogic.fairMonthly(shared), 0.01)
+        val monthly = InterviewAnswers(
+            fairFrequency = "mensal", fairAmount = 800.0
+        )
+        assertEquals(800.0, InterviewLogic.fairMonthly(monthly), 0.01)
+        // "não faço feira" zera; fallback antigo continua valendo
+        val noFair = InterviewAnswers(fairFrequency = "nao", groceries = 0.0)
+        assertEquals(0.0, InterviewLogic.fairMonthly(noFair), 0.01)
+        assertEquals(
+            700.0,
+            InterviewLogic.fairMonthly(InterviewAnswers(groceries = 700.0)),
+            0.01
+        )
+    }
+
+    @Test
+    fun goalPathsFinancingConsortiumAndCash() {
+        val base = InterviewAnswers(
+            hasGoal = true, goalName = "Moto", goalTarget = 12000.0,
+            goalSaved = 2000.0, goalMonthlySaving = 500.0,
+            goalMonths = 12
+        )
+        // À vista: faltam 10.000; guardando 500/mês, 20 meses.
+        val cash = InterviewLogic.goalPathPlan(
+            base.copy(goalPath = "a_vista")
+        )!!
+        assertEquals(10000.0, cash.remaining, 0.01)
+        assertEquals(20, cash.monthsAtSaving)
+        assertEquals(0.0, cash.interestTotal, 0.01)
+
+        // Financiamento sem taxa informada: parcela = financiado/meses.
+        val fin = InterviewLogic.goalPathPlan(
+            base.copy(
+                goalPath = "financiamento",
+                goalDownPayment = 4000.0,
+                goalInstallmentMonths = 24
+            )
+        )!!
+        assertEquals(2000.0, fin.entryGap, 0.01)
+        assertEquals(4, fin.monthsToEntry)
+        assertEquals(8000.0 / 24, fin.installment, 0.01)
+        assertEquals(0.0, fin.interestTotal, 0.01)
+
+        // Financiamento com taxa estimada de 1% a.m. (Price).
+        val finRate = InterviewLogic.goalPathPlan(
+            base.copy(
+                goalPath = "financiamento",
+                goalDownPayment = 2000.0,
+                goalInstallmentMonths = 12,
+                goalRatePercent = 1.0
+            )
+        )!!
+        // 10.000 em 12x a 1% = 888,49/mês
+        assertEquals(888.49, finRate.installment, 0.05)
+        assertTrue(finRate.interestTotal > 600.0)
+        assertTrue(finRate.summary.contains("estimada"))
+
+        // Consórcio: sem juros; taxa adm total informada entra na conta.
+        val cons = InterviewLogic.goalPathPlan(
+            base.copy(
+                goalPath = "consorcio",
+                goalInstallmentMonths = 20,
+                goalRatePercent = 10.0
+            )
+        )!!
+        assertEquals(10000.0 * 1.10 / 20, cons.installment, 0.01)
+    }
+
+    @Test
+    fun lifestyleAndDetailedBillsEnterPortrait() {
+        val a = InterviewAnswers(
+            salary = 4000.0,
+            waterBill = 80.0, energyBill = 150.0,
+            internetBill = 100.0, phoneBill = 50.0,
+            personalCareMonthly = 70.0, medicineMonthly = 40.0,
+            weekendSpend = 100.0, familyHelpMonthly = 200.0,
+            clothesTimesPerYear = 4.0, clothesTicket = 300.0,
+            unexpectedMonthly = 100.0
+        )
+        assertEquals(380.0, InterviewLogic.householdBillsMonthly(a), 0.01)
+        assertEquals(100.0, InterviewLogic.clothesMonthly(a), 0.01)
+        val p = InterviewLogic.portrait(a)
+        // 70+40+433+200+100+100 = 943
+        assertEquals(943.0, p.lifestyle, 0.01)
+        assertTrue(InterviewLogic.mappedPercent(a) > 0)
+        val budgets = InterviewLogic.suggestedBudgets(a)
+        assertEquals(110.0, budgets["Saúde"]!!, 0.01)
+        assertEquals(100.0, budgets["Compras"]!!, 0.01)
+    }
 }

@@ -28,6 +28,11 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /** IA ligada (chave salva) ou desligada. */
+    val aiConfigured: StateFlow<Boolean> = settingsRepo.apiKey
+        .map { it.isNotBlank() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     init {
         viewModelScope.launch {
             chatDao.getAll().collect { entities ->

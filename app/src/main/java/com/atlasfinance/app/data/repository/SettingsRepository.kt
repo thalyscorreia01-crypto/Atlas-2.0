@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -57,8 +58,10 @@ class SettingsRepository(private val context: Context) {
         private val SPREADSHEET_JSON = stringPreferencesKey("spreadsheet_json")
         private val INTERVIEW_DONE = booleanPreferencesKey("interview_done")
         private val INTERVIEW_JSON = stringPreferencesKey("interview_json")
+        private val INTERVIEW_VERSION = intPreferencesKey("interview_version")
         private val INITIAL_BALANCE = doublePreferencesKey("initial_balance")
         private val SIMPLE_MODE = booleanPreferencesKey("simple_mode")
+        private val VOICE_INTERVIEW = booleanPreferencesKey("voice_interview")
 
         /** Preset padrão: Groq (gratuito, compatível com API da OpenAI). */
         const val DEFAULT_BASE_URL = "https://api.groq.com/openai/v1/"
@@ -216,6 +219,14 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[INTERVIEW_JSON] = json }
     }
 
+    /** Versão das perguntas já respondidas (2 = entrevista 1.4.0). */
+    val interviewVersion: Flow<Int> =
+        context.dataStore.data.map { it[INTERVIEW_VERSION] ?: 0 }
+
+    suspend fun setInterviewVersion(version: Int) {
+        context.dataStore.edit { it[INTERVIEW_VERSION] = version }
+    }
+
     /**
      * Saldo inicial estimado (quanto a pessoa tinha ao começar).
      * Saldo estimado = inicial + movimentações lançadas. Ajustável
@@ -234,6 +245,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSimpleMode(enabled: Boolean) {
         context.dataStore.edit { it[SIMPLE_MODE] = enabled }
+    }
+
+    /** Voz na entrevista: ler perguntas e responder falando. Padrão: ligado. */
+    val voiceInterviewEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[VOICE_INTERVIEW] ?: true }
+
+    suspend fun setVoiceInterview(enabled: Boolean) {
+        context.dataStore.edit { it[VOICE_INTERVIEW] = enabled }
     }
 
     suspend fun setNotificationMonitoring(enabled: Boolean) {

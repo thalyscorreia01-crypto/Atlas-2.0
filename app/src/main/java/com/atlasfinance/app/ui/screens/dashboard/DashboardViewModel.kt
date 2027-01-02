@@ -7,6 +7,8 @@ import com.atlasfinance.app.AtlasApplication
 import com.atlasfinance.app.data.local.entity.TransactionEntity
 import com.atlasfinance.app.util.Automation
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,6 +46,19 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     val initialBalance = app.settingsRepository.initialBalance
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    /** IA ligada (chave salva nas Configurações) ou desligada. */
+    val aiConfigured = app.settingsRepository.apiKey
+        .map { it.isNotBlank() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** Fez a entrevista antiga: convidar a complementar o que falta. */
+    val needsInterviewComplement = combine(
+        app.settingsRepository.interviewDone,
+        app.settingsRepository.interviewVersion,
+        app.settingsRepository.interviewJson
+    ) { done, version, json -> done && version < 2 && json.isNotBlank() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     /** Marca renda esperada como recebida (um toque, sem duplicar). */
     fun markIncomeReceived(bill: com.atlasfinance.app.data.local.entity.BillEntity) {

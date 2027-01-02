@@ -2,7 +2,7 @@
 
 Assistente financeiro pessoal inteligente, analítico e estratégico para Android.
 
-**Versão:** 1.3.0  
+**Versão:** 1.4.0  
 **Linguagem:** Kotlin  
 **UI:** Jetpack Compose + Material 3 (tema dark vibrante: azul-noite, verde neon, ciano e violeta)  
 **Arquitetura:** MVVM + Room + DataStore + Retrofit  
@@ -11,7 +11,52 @@ Assistente financeiro pessoal inteligente, analítico e estratégico para Androi
 
 ## Funcionalidades implementadas
 
-### 0. Entrevista inicial inteligente + coach (novo na 1.3.0)
+### 0. Entrevista aprofundada, voz e IA visível (novo na 1.4.0)
+- **Enxuta, sem interrogatório**: núcleo de ~14 telas de pergunta
+  (renda/fontes e o que já caiu, saldo de hoje, moradia, comida,
+  feira, transporte, hábito, cartão, dívida, meta, objetivo), uma
+  pergunta por tela com condicionais, progresso honesto ("faltam
+  umas X perguntas"), barra "já mapeamos X% dos seus gastos", pular
+  qualquer pergunta e **encerrar a qualquer momento salvando** o que
+  já foi respondido. Profundidade (contas detalhadas, assinaturas,
+  fim de semana típico, família/igreja, cuidados pessoais, roupas,
+  filhos/pets, custos para trabalhar, imprevistos, reserva) é bloco
+  opcional "Quer que eu te conheça melhor?", pulável inteiro.
+- **Comida de verdade ≠ lanche**: onde come (casa, marmita,
+  restaurante, trabalho), quanto sai por dia ou refeições fora por
+  semana x valor típico; **feira/mercado** com frequência
+  (semanal/quinzenal/mensal), valor por vez, onde compra e quem
+  paga/quanto sai do bolso. Retrato mostra comida diária, feira e
+  lanche+delivery separados, sem contar duas vezes quem cozinha.
+- **Meta com caminho**: como quer conseguir (à vista, financiamento,
+  consórcio, parcelado no cartão, vender algo, renda extra, ainda
+  não sei), quanto consegue guardar/mês, entrada, prazo/parcelas e
+  taxa estimada **editável** (o app não inventa juros: sem taxa
+  informada, a conta é sem juros). O plano mostra parcela, total
+  pago, juros estimados e se a parcela cabe na sobra.
+- **"Não" bem visível**: toda pergunta de gasto/hábito tem botão
+  claro de "Não gasto com isso" / "Não tenho", tão fácil quanto o
+  sim; responder não zera a categoria e segue sem pedir valor.
+- **Voz no app**: o Atlas lê cada pergunta em voz alta (TTS pt-BR)
+  e a pessoa pode responder falando ("sim", "não", "gasto uns
+  300", "moro sozinho"), com confirmação na tela antes de avançar
+  e botões/campo sempre como alternativa. Voz opcional, com botão
+  de som na entrevista e interruptor nas Configurações; o
+  reconhecimento é do próprio Android — nada de áudio gravado ou
+  enviado pelo app. Sem TTS/STT no aparelho, degrada para texto.
+- **IA integrada e visível**: estado da IA (ligada/desligada) na
+  tela inicial, na entrevista e no chat, com passo a passo curto
+  para colar a chave gratuita da Groq só nas Configurações (nunca
+  por chat, nunca embutida no app). Com chave, a IA comenta o
+  retrato e o caminho da meta; sem chave, tudo funciona com regras
+  locais. Quem fez a entrevista da 1.3.0 só **complementa o que
+  falta** (comida, feira, caminho da meta), sem repetir o resto.
+- Pensado para outros perfis também: autônomo/MEI com renda que
+  varia, benefício, família dividindo contas, sem cartão, com
+  filhos/pets, nome preferido opcional, botões grandes e estados
+  vazios explicados.
+
+### 0. Entrevista inicial inteligente + coach (1.3.0)
 - **Entrevista inicial**: antes da página principal, uma conversa
   passo a passo (quem já usa não é forçado; fica em Configurações →
   Meu perfil financeiro). Pergunta renda e dia de recebimento, gastos
