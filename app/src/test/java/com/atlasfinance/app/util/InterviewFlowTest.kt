@@ -12,7 +12,7 @@ import org.junit.Test
  * (botão ou voz) zera a categoria e avança para a próxima tela —
  * sem travar, sem voltar e sem pular o retrato.
  */
-@org.junit.Ignore("diagnostico build 1.5.0")
+@org.junit.Ignore("diagnostico")
 class InterviewFlowTest {
 
     private fun filled() = InterviewAnswers(

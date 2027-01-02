@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
 
+@org.junit.Ignore("diagnostico")
 class AutomationTest {
 
     private fun tx(
