@@ -41,6 +41,7 @@ fun DashboardScreen(
     onNavigateToPlanning: () -> Unit = {},
     onNavigateToInterview: () -> Unit = {},
     onNavigateToAi: () -> Unit = {},
+    onNavigateToObserve: () -> Unit = {},
     viewModel: DashboardViewModel = viewModel()
 ) {
     val balance by viewModel.balance.collectAsState()
@@ -56,6 +57,9 @@ fun DashboardScreen(
     val initialBalance by viewModel.initialBalance.collectAsState()
     val aiConfigured by viewModel.aiConfigured.collectAsState()
     val needsComplement by viewModel.needsInterviewComplement.collectAsState()
+    val enabledAgents by viewModel.enabledAgents.collectAsState()
+    val dismissedAgents by viewModel.dismissedAgents.collectAsState()
+    val balanceAnchorLabel by viewModel.balanceAnchorLabel.collectAsState()
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("pt", "BR")) }
 
     Scaffold(
@@ -107,7 +111,13 @@ fun DashboardScreen(
                 needsComplement = needsComplement,
                 onOpenSettings = onNavigateToSettings,
                 onOpenInterview = onNavigateToInterview,
-                onOpenAi = onNavigateToAi
+                onOpenAi = onNavigateToAi,
+                onOpenObserve = onNavigateToObserve,
+                enabledAgents = enabledAgents,
+                dismissedAgents = dismissedAgents,
+                onDismissAgent = { viewModel.dismissAgent(it) },
+                balanceAnchorLabel = balanceAnchorLabel,
+                onOpenTransactions = onNavigateToTransactions
             )
             return@Scaffold
         }
@@ -603,11 +613,17 @@ private fun SimpleHome(
     needsComplement: Boolean = false,
     onOpenSettings: () -> Unit = {},
     onOpenInterview: () -> Unit = {},
-    onOpenAi: () -> Unit = {}
+    onOpenAi: () -> Unit = {},
+    onOpenObserve: () -> Unit = {},
+    enabledAgents: Set<String> = emptySet(),
+    dismissedAgents: Set<String> = emptySet(),
+    onDismissAgent: (String) -> Unit = {},
+    balanceAnchorLabel: String = "",
+    onOpenTransactions: () -> Unit = {}
 ) {
     val now = System.currentTimeMillis()
     val monthKey = Automation.monthKey(now)
-    val estimated = initialBalance + balance
+    val estimated = balance
     val pendingIncomes = bills.filter {
         it.kind == "INCOME" && it.lastLaunchedMonth != monthKey
     }
@@ -624,7 +640,21 @@ private fun SimpleHome(
     // Teto de hoje: o que já tem + o que ainda entra, dividido pelos
     // dias que faltam. Quando a renda cair e for marcada recebida,
     // ela sai do "a receber" e entra no saldo — sem contar duas vezes.
-    val dailyCap = (estimated + pendingTotal) / daysLeft
+    // O que já está comprometido para sair até o fim do mês
+    // (fatura, boletos, assinaturas) sai da conta do teto: gastar
+    // hoje não pode comer o dinheiro da fatura de amanhã.
+    val futureItems = com.atlasfinance.app.util.FutureOutlook.items(
+        bills, cards, transactions, now
+    )
+    val committedThisMonth = futureItems.filter {
+        it.date < com.atlasfinance.app.util.FinanceInsights
+            .addMonths(
+                com.atlasfinance.app.util.FinanceInsights
+                    .startOfMonth(now), 1
+            )
+    }.sumOf { it.amount }
+    val dailyCap = (estimated + pendingTotal - committedThisMonth) /
+        daysLeft
     val monthIncome = FinanceInsights.monthIncome(transactions)
     val monthExpense = FinanceInsights.monthExpense(transactions)
     val monthRatio = if (monthIncome > 0) {
@@ -721,6 +751,22 @@ private fun SimpleHome(
                     "Saldo estimado agora: ${Money.formatBrl(estimated)}",
                     color = AtlasTextPrimary
                 )
+                if (balanceAnchorLabel.isNotBlank()) {
+                    Text(
+                        balanceAnchorLabel,
+                        color = AtlasGreen,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (committedThisMonth > 0) {
+                    Text(
+                        "Já comprometido até o fim do mês: " +
+                            Money.formatBrl(committedThisMonth) +
+                            " (fatura, boletos e assinaturas)",
+                        color = AtlasOrange,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 if (pendingGeneral.isNotEmpty()) {
                     Text(
                         "Ainda falta entrar: " +
@@ -814,7 +860,73 @@ private fun SimpleHome(
             }
         }
 
-        if (insight != null) {
+        // Agentes: um aviso por vez, dispensável, sem spam.
+        val agentInsights = remember(
+            transactions, bills, cards, budgets, enabledAgents
+        ) {
+            com.atlasfinance.app.util.Agents.insights(
+                transactions, bills, cards, budgets, enabledAgents, now
+            )
+        }
+        val agentInsight = agentInsights
+            .firstOrNull { it.id !in dismissedAgents }
+        if (agentInsight != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = AtlasCardElevated
+                )
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "👀 ${agentInsight.agentName}",
+                        color = AtlasCyan,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        agentInsight.title,
+                        color = AtlasTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        agentInsight.body,
+                        color = AtlasTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row {
+                        agentInsight.actionLabel?.let { actionLabel ->
+                            TextButton(
+                                onClick = {
+                                    if (agentInsight.agent ==
+                                        com.atlasfinance.app.util
+                                            .Agents.FUTURE
+                                    ) {
+                                        onOpenObserve()
+                                    } else {
+                                        onOpenTransactions()
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    actionLabel,
+                                    color = AtlasGreen
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                onDismissAgent(agentInsight.id)
+                            }
+                        ) { Text("Entendi", color = AtlasTextSecondary) }
+                    }
+                }
+            }
+        } else if (insight != null) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -935,5 +1047,9 @@ private fun SimpleHome(
                 modifier = Modifier.weight(1f)
             ) { Text("Metas") }
         }
+        OutlinedButton(
+            onClick = onOpenObserve,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Importar extrato e ver o que vem pela frente") }
     }
 }

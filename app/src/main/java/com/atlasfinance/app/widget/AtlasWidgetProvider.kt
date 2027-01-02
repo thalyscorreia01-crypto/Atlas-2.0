@@ -36,7 +36,8 @@ class AtlasWidgetProvider : AppWidgetProvider() {
                 var dailyText = "Abra o Atlas"
                 if (app != null) {
                     val transactions = app.financeRepository.getAllTransactions().first()
-                    val balance = app.financeRepository.getBalance().first()
+                    val balance = app.financeRepository.getBalance().first() +
+                        app.settingsRepository.initialBalance.first()
                     val income = FinanceInsights.monthIncome(transactions)
                     val expense = FinanceInsights.monthExpense(transactions)
                     val monthBalance = if (income > 0) income - expense else balance

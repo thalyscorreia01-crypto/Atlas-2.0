@@ -31,8 +31,10 @@ class MainActivity : ComponentActivity() {
             val healthFlow = remember {
                 combine(
                     app.financeRepository.getAllTransactions(),
-                    app.financeRepository.getBalance()
-                ) { transactions, balance ->
+                    app.financeRepository.getBalance(),
+                    app.settingsRepository.initialBalance
+                ) { transactions, movement, initial ->
+                    val balance = movement + initial
                     FinanceInsights.monthHealth(transactions, balance)
                 }
             }

@@ -51,11 +51,16 @@ fun SettingsScreen(
     val autoCategorize by viewModel.autoCategorizeEnabled.collectAsState()
     val autoWeeklyReport by viewModel.autoWeeklyReportEnabled.collectAsState()
     val proactiveAlerts by viewModel.proactiveAlertsEnabled.collectAsState()
+    val agentCharges by viewModel.agentChargesEnabled.collectAsState()
+    val agentFuture by viewModel.agentFutureEnabled.collectAsState()
+    val agentPattern by viewModel.agentPatternEnabled.collectAsState()
     val monthClose by viewModel.monthCloseEnabled.collectAsState()
     val simpleMode by viewModel.simpleMode.collectAsState()
     val voiceInterview by viewModel.voiceInterviewEnabled.collectAsState()
     val ttsVoiceName by viewModel.ttsVoiceName.collectAsState()
     val premiumInterest by viewModel.premiumInterest.collectAsState()
+    val initialBalance by viewModel.initialBalance.collectAsState()
+    var balanceInput by remember { mutableStateOf("") }
     var voiceOptions by remember {
         mutableStateOf<List<AtlasSpeaker.VoiceOption>>(emptyList())
     }
@@ -345,23 +350,60 @@ fun SettingsScreen(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "A entrevista: poucas perguntas, uma de cada " +
-                            "vez — renda, comida do dia a dia separada " +
-                            "de lanche, feira, hábitos, cartão, dívida " +
-                            "e meta com o caminho para conseguir. Quem " +
-                            "já fez só complementa o que falta, sem " +
-                            "repetir o resto e sem duplicar nada. As " +
+                        "Entrevista mínima: só o que o Atlas não tem " +
+                            "como observar — objetivo, rendas e o que " +
+                            "já caiu, saldo de hoje, cartão já gasto e " +
+                            "meta com caminho. Comida, feira, lanche e " +
+                            "hábitos ele aprende pelo uso (notificação " +
+                            "e extrato), sem interrogatório. As " +
                             "respostas ficam só neste aparelho.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AtlasTextSecondary
                     )
+                    Text(
+                        "Corrigir meu saldo: quanto você tem hoje " +
+                            "(conta + dinheiro vivo). Isso ancora o " +
+                            "saldo estimado sem virar lançamento falso.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AtlasTextSecondary
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = balanceInput,
+                            onValueChange = { balanceInput = it },
+                            label = {
+                                Text(
+                                    "Saldo de hoje (atual: " +
+                                        com.atlasfinance.app.util.Money
+                                            .formatBrl(initialBalance) + ")"
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                com.atlasfinance.app.util.Money
+                                    .parseBrl(balanceInput)
+                                    ?.let { viewModel.setInitialBalance(it) }
+                                balanceInput = ""
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AtlasGreen,
+                                contentColor = AtlasBlack
+                            )
+                        ) { Text("Salvar") }
+                    }
                     Button(
                         onClick = onOpenInterview,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AtlasGreen, contentColor = AtlasBlack
                         ),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Completar / refazer entrevista") }
+                    ) { Text("Refazer entrevista mínima") }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth()
@@ -372,11 +414,12 @@ fun SettingsScreen(
                                 color = AtlasTextPrimary
                             )
                             Text(
-                                "O Atlas lê as perguntas e você pode " +
-                                    "responder falando (sim, não ou o " +
-                                    "valor). O reconhecimento é do " +
-                                    "próprio Android; nada de áudio é " +
-                                    "gravado ou enviado pelo app.",
+                                "Desligada por padrão: a voz gratuita " +
+                                    "do Android é robótica, então texto e " +
+                                    "botões são o caminho principal. Se " +
+                                    "ligar, o Atlas lê as perguntas e você " +
+                                    "pode responder falando. Nada de áudio " +
+                                    "é gravado ou enviado pelo app.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AtlasTextSecondary
                             )
@@ -523,6 +566,21 @@ fun SettingsScreen(
                         "Orçamento perto de estourar, fechamento do cartão, gasto incomum",
                         proactiveAlerts
                     ) { viewModel.setProactiveAlerts(it) }
+                    AutomationToggle(
+                        "👀 Vigia de cobranças",
+                        "Duplicada, assinatura esquecida, preço que subiu",
+                        agentCharges
+                    ) { viewModel.setAgentCharges(it) }
+                    AutomationToggle(
+                        "👀 Vigia do futuro",
+                        "Parcelas, boletos e faturas dos próximos dias",
+                        agentFuture
+                    ) { viewModel.setAgentFuture(it) }
+                    AutomationToggle(
+                        "👀 Vigia do padrão",
+                        "Gasto fora do normal, categoria estourando",
+                        agentPattern
+                    ) { viewModel.setAgentPattern(it) }
                     AutomationToggle(
                         "Fechamento automático do mês",
                         "Resumo do mês anterior no dia 1º, com comparativo",
@@ -685,7 +743,7 @@ fun SettingsScreen(
             }
 
             Text(
-                "ATLAS FINANCE v1.4.1",
+                "ATLAS FINANCE v1.5.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = AtlasTextTertiary,
                 modifier = Modifier.align(Alignment.CenterHorizontally)

@@ -33,7 +33,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     val voiceInterviewEnabled = settings.voiceInterviewEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun setVoiceInterview(enabled: Boolean) {
         viewModelScope.launch { settings.setVoiceInterview(enabled) }
@@ -129,6 +129,26 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setProactiveAlerts(enabled: Boolean) {
         viewModelScope.launch { settings.setProactiveAlerts(enabled) }
+    }
+
+    // --- Agentes (1.5.0) ---
+    val agentChargesEnabled = settings.agentChargesEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val agentFutureEnabled = settings.agentFutureEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val agentPatternEnabled = settings.agentPatternEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setAgentCharges(enabled: Boolean) {
+        viewModelScope.launch { settings.setAgentCharges(enabled) }
+    }
+
+    fun setAgentFuture(enabled: Boolean) {
+        viewModelScope.launch { settings.setAgentFuture(enabled) }
+    }
+
+    fun setAgentPattern(enabled: Boolean) {
+        viewModelScope.launch { settings.setAgentPattern(enabled) }
     }
 
     fun setMonthClose(enabled: Boolean) {

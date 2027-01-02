@@ -733,13 +733,13 @@ private fun StepContent(
                         "e como quer atingir sua meta — para eu entender " +
                         "seus gastos de verdade. Rapidinho."
                 } else {
-                    "Sou o assistente financeiro que te conhece por " +
-                        "conversa: sei quanto você tem, quanto falta " +
-                        "entrar e guardo seus dados só no seu celular. " +
-                        "São poucas perguntas, uma de cada vez — pode " +
-                        "responder tocando ou falando, pular qualquer " +
-                        "uma e encerrar quando quiser. No fim, seu " +
-                        "retrato financeiro e um plano com seus números."
+                    "Vou te fazer só as perguntas que eu não tenho " +
+                        "como descobrir sozinho: seu objetivo, o que " +
+                        "entra e já caiu, quanto você tem hoje, o " +
+                        "cartão e sua meta. O resto — comida, feira, " +
+                        "lanche, hábitos — eu aprendo observando suas " +
+                        "movimentações, sem interrogatório. Seus dados " +
+                        "ficam só no seu celular."
                 }
             )
             OutlinedTextField(

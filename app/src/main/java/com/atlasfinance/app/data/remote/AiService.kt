@@ -283,7 +283,15 @@ $financialContext
             goals: List<GoalEntity>
         ): String {
             val sb = StringBuilder()
-            sb.appendLine("Saldo calculado: ${Money.formatBrl(balance)}")
+            sb.appendLine(
+                "Saldo em dinheiro das movimentações: " +
+                    Money.formatBrl(balance)
+            )
+            sb.appendLine(
+                "Regra do cartão: compra no crédito já conta como " +
+                    "despesa na compra; pagamento de fatura é " +
+                    "transferência e NÃO é gasto novo. Nunca some os dois."
+            )
             sb.appendLine("Total de receitas lançadas: ${Money.formatBrl(income)}")
             sb.appendLine("Total de despesas lançadas: ${Money.formatBrl(expense)}")
             sb.appendLine()

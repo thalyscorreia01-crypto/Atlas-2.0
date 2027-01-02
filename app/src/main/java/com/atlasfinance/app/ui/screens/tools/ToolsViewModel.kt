@@ -40,7 +40,9 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
 
     val transactions = repo.getAllTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val balance = repo.getBalance()
+    val balance = combine(
+        repo.getBalance(), settings.initialBalance
+    ) { movement, initial -> movement + initial }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
     val budgets = repo.getAllBudgets()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

@@ -61,9 +61,16 @@ class SettingsRepository(private val context: Context) {
         private val INTERVIEW_VERSION = intPreferencesKey("interview_version")
         private val INITIAL_BALANCE = doublePreferencesKey("initial_balance")
         private val SIMPLE_MODE = booleanPreferencesKey("simple_mode")
-        private val VOICE_INTERVIEW = booleanPreferencesKey("voice_interview")
+        private val VOICE_INTERVIEW = booleanPreferencesKey("voice_interview_optin")
         private val TTS_VOICE_NAME = stringPreferencesKey("tts_voice_name")
         private val PREMIUM_INTEREST = booleanPreferencesKey("premium_interest")
+        private val BALANCE_ANCHOR_LABEL =
+            stringPreferencesKey("balance_anchor_label")
+        private val AGENT_CHARGES = booleanPreferencesKey("agent_charges")
+        private val AGENT_FUTURE = booleanPreferencesKey("agent_future")
+        private val AGENT_PATTERN = booleanPreferencesKey("agent_pattern")
+        private val DISMISSED_AGENTS =
+            stringPreferencesKey("dismissed_agents")
 
         /** Preset padrão: Groq (gratuito, compatível com API da OpenAI). */
         const val DEFAULT_BASE_URL = "https://api.groq.com/openai/v1/"
@@ -249,9 +256,15 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[SIMPLE_MODE] = enabled }
     }
 
-    /** Voz na entrevista: ler perguntas e responder falando. Padrão: ligado. */
+    /**
+     * Voz na entrevista: DESLIGADA por padrão (1.5.0). A voz gratuita
+     * do Android é robótica; texto e botões são o caminho principal.
+     * Quem quiser, liga aqui ou no botão de som da entrevista.
+     * Voz neural futura entraria com a chave de IA da própria pessoa,
+     * sem custo embutido — ver README.
+     */
     val voiceInterviewEnabled: Flow<Boolean> =
-        context.dataStore.data.map { it[VOICE_INTERVIEW] ?: true }
+        context.dataStore.data.map { it[VOICE_INTERVIEW] ?: false }
 
     suspend fun setVoiceInterview(enabled: Boolean) {
         context.dataStore.edit { it[VOICE_INTERVIEW] = enabled }
@@ -278,6 +291,55 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPremiumInterest(interested: Boolean) {
         context.dataStore.edit { it[PREMIUM_INTEREST] = interested }
+    }
+
+    /** "Saldo conferido em 02/01 pelo extrato" (vazio = estimativa). */
+    val balanceAnchorLabel: Flow<String> =
+        context.dataStore.data.map { it[BALANCE_ANCHOR_LABEL] ?: "" }
+
+    suspend fun setBalanceAnchorLabel(label: String) {
+        context.dataStore.edit { it[BALANCE_ANCHOR_LABEL] = label }
+    }
+
+    // --- Agentes (1.5.0): poucos, nomeados, ligáveis/desligáveis ---
+
+    val agentChargesEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[AGENT_CHARGES] ?: true }
+
+    suspend fun setAgentCharges(enabled: Boolean) {
+        context.dataStore.edit { it[AGENT_CHARGES] = enabled }
+    }
+
+    val agentFutureEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[AGENT_FUTURE] ?: true }
+
+    suspend fun setAgentFuture(enabled: Boolean) {
+        context.dataStore.edit { it[AGENT_FUTURE] = enabled }
+    }
+
+    val agentPatternEnabled: Flow<Boolean> =
+        context.dataStore.data.map { it[AGENT_PATTERN] ?: true }
+
+    suspend fun setAgentPattern(enabled: Boolean) {
+        context.dataStore.edit { it[AGENT_PATTERN] = enabled }
+    }
+
+    /** Avisos de agente já dispensados (ids separados por vírgula). */
+    val dismissedAgents: Flow<Set<String>> =
+        context.dataStore.data.map { prefs ->
+            (prefs[DISMISSED_AGENTS] ?: "")
+                .split(",").filter { it.isNotBlank() }.toSet()
+        }
+
+    suspend fun dismissAgent(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[DISMISSED_AGENTS] ?: "")
+                .split(",").filter { it.isNotBlank() }.toMutableSet()
+            current += id
+            // Não deixar a lista crescer sem fim.
+            prefs[DISMISSED_AGENTS] = current.takeLast(50)
+                .joinToString(",")
+        }
     }
 
     suspend fun setNotificationMonitoring(enabled: Boolean) {

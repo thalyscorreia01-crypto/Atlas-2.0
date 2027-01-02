@@ -174,6 +174,7 @@ private fun TransactionCard(
     onConfirm: () -> Unit = {}
 ) {
     val isIncome = tx.type == "INCOME"
+    val isTransfer = tx.type == "TRANSFER"
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -191,13 +192,13 @@ private fun TransactionCard(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (isIncome) AtlasGreen.copy(0.15f) else AtlasRed.copy(0.15f)),
+                    .background(if (isIncome) AtlasGreen.copy(0.15f) else if (isTransfer) AtlasCyan.copy(0.15f) else AtlasRed.copy(0.15f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (isIncome) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
                     null,
-                    tint = if (isIncome) AtlasGreen else AtlasRed,
+                    tint = if (isIncome) AtlasGreen else if (isTransfer) AtlasCyan else AtlasRed,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -206,6 +207,7 @@ private fun TransactionCard(
                 Text(tx.description, style = MaterialTheme.typography.bodyMedium, color = AtlasTextPrimary, maxLines = 1)
                 Text(
                     "${tx.category} • ${dateFormat.format(Date(tx.date))}" +
+                            (if (isTransfer) " • não é gasto novo" else "") +
                             (if (tx.isFromNotification) " • Auto" else "") +
                             if (!tx.reviewed) " • confirmar" else "",
                     style = MaterialTheme.typography.bodySmall,
@@ -216,7 +218,7 @@ private fun TransactionCard(
                 Text(
                     (if (isIncome) "+" else "-") + currency.format(tx.amount),
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (isIncome) AtlasGreen else AtlasRed,
+                    color = if (isIncome) AtlasGreen else if (isTransfer) AtlasCyan else AtlasRed,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (!tx.reviewed) {

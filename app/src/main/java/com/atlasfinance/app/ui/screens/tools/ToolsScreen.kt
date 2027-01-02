@@ -53,6 +53,7 @@ fun ToolsScreen(
     onOpenCards: () -> Unit = {},
     onOpenPlanning: () -> Unit = {},
     onOpenReports: () -> Unit = {},
+    onOpenObserve: () -> Unit = {},
     simpleMode: Boolean = false,
     viewModel: ToolsViewModel = viewModel()
 ) {
@@ -200,6 +201,14 @@ fun ToolsScreen(
                                 color = AtlasTextPrimary,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            Button(
+                                onClick = onOpenObserve,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AtlasGreen,
+                                    contentColor = AtlasBlack
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Observar meu dinheiro (extrato e futuro)") }
                             OutlinedButton(
                                 onClick = onOpenCards,
                                 modifier = Modifier.fillMaxWidth()
@@ -219,8 +228,22 @@ fun ToolsScreen(
                             OutlinedButton(
                                 onClick = onOpenInterview,
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Meu perfil financeiro (completar entrevista)") }
+                            ) { Text("Meu perfil financeiro") }
                         }
+                    }
+                }
+            }
+            if (!simpleMode) {
+                item {
+                    Button(
+                        onClick = onOpenObserve,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AtlasGreen,
+                            contentColor = AtlasBlack
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Observar meu dinheiro (extrato e futuro)")
                     }
                 }
             }

@@ -55,7 +55,8 @@ fun AiChatScreen(
                                 if (aiConfigured) {
                                     "IA ligada · análise das suas finanças"
                                 } else {
-                                    "IA desligada · toque para ligar grátis"
+                                    "Respondo com seus dados reais, " +
+                                        "mesmo sem IA"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AtlasTextSecondary
@@ -127,7 +128,8 @@ fun AiChatScreen(
                 )
             }
 
-            // Atalhos rápidos
+            // Perguntas prontas: respondidas com seus dados reais,
+            // mesmo sem chave de IA.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -135,25 +137,26 @@ fun AiChatScreen(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                com.atlasfinance.app.util.LocalChat.suggestions
+                    .forEach { suggestion ->
+                        SuggestionChip(
+                            onClick = {
+                                if (!isLoading) {
+                                    viewModel.sendMessage(suggestion)
+                                }
+                            },
+                            label = { Text(suggestion) },
+                            colors = SuggestionChipDefaults
+                                .suggestionChipColors(
+                                    labelColor = AtlasGreen
+                                )
+                        )
+                    }
                 SuggestionChip(
                     onClick = { input = "Vale a pena comprar " },
                     label = { Text("Vale a pena comprar…?") },
                     colors = SuggestionChipDefaults.suggestionChipColors(
-                        labelColor = AtlasGreen
-                    )
-                )
-                SuggestionChip(
-                    onClick = { input = "Onde estou gastando demais?" },
-                    label = { Text("Onde estou gastando demais?") },
-                    colors = SuggestionChipDefaults.suggestionChipColors(
                         labelColor = AtlasCyan
-                    )
-                )
-                SuggestionChip(
-                    onClick = { input = "Como está minha situação financeira?" },
-                    label = { Text("Como está meu mês?") },
-                    colors = SuggestionChipDefaults.suggestionChipColors(
-                        labelColor = AtlasViolet
                     )
                 )
             }

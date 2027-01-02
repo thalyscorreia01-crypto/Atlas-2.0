@@ -183,7 +183,8 @@ class BillReminderWorker(
             if (enabled && now - lastAt >= 7 * FinanceInsights.DAY_MS) {
                 val transactions = app.financeRepository.getAllTransactions().first()
                 if (transactions.isNotEmpty()) {
-                    val balance = app.financeRepository.getBalance().first()
+                    val balance = app.financeRepository.getBalance().first() +
+                        app.settingsRepository.initialBalance.first()
                     app.settingsRepository.setWeeklyReport(
                         Automation.weeklySummary(transactions, balance, now)
                     )

@@ -73,42 +73,33 @@ object InterviewFlow {
         InterviewStep.Emergency
     )
 
+    /**
+     * Entrevista MÍNIMA (1.5.0): só o que o app não tem como
+     * observar — objetivo, rendas e o que já caiu, saldo de hoje,
+     * cartão já gasto, meta e caminho. Comida, feira, lanche e
+     * hábitos o Atlas aprende pelo uso (notificação, extrato,
+     * lançamento manual), sem interrogatório na entrada. Quem já
+     * fez a entrevista não refaz nem complementa: vai direto ao
+     * retrato com as respostas salvas.
+     */
     fun stepsFor(
         a: InterviewAnswers,
         complement: Boolean,
         optionalAccepted: Boolean
     ): List<InterviewStep> {
-        val steps = mutableListOf(InterviewStep.Welcome)
         if (complement) {
-            // Só o que faltou na entrevista anterior.
-            steps += InterviewStep.DailyFood
-            steps += InterviewStep.Fair
-            steps += if (a.hasGoal) {
-                InterviewStep.GoalPath
-            } else {
-                InterviewStep.Goal
-            }
-            if (a.hasGoal) steps += InterviewStep.Objective
-        } else {
-            // Começa pelo que a pessoa quer; os números vêm depois,
-            // conectados a esse objetivo.
-            steps += InterviewStep.Objective
-            steps += InterviewStep.Income
-            steps += InterviewStep.Vouchers
-            steps += InterviewStep.ReceivedBalance
-            steps += InterviewStep.Housing
-            steps += InterviewStep.DailyFood
-            steps += InterviewStep.Fair
-            steps += InterviewStep.SnacksDelivery
-            steps += InterviewStep.Transport
-            steps += InterviewStep.Habit
-            steps += InterviewStep.Card
-            steps += InterviewStep.Debt
-            steps += InterviewStep.Goal
-            if (a.hasGoal) steps += InterviewStep.GoalPath
+            return listOf(InterviewStep.Welcome, InterviewStep.Portrait)
         }
-        steps += InterviewStep.OptionalGate
-        if (optionalAccepted) steps += optionalSteps
+        val steps = mutableListOf(
+            InterviewStep.Welcome,
+            InterviewStep.Objective,
+            InterviewStep.Income,
+            InterviewStep.Vouchers,
+            InterviewStep.ReceivedBalance,
+            InterviewStep.Card,
+            InterviewStep.Goal
+        )
+        if (a.hasGoal) steps += InterviewStep.GoalPath
         steps += InterviewStep.Portrait
         return steps
     }

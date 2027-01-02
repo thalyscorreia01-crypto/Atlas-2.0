@@ -104,24 +104,34 @@ class InterviewFlowTest {
             InterviewStep.Goal, after,
             complement = false, optionalAccepted = false
         )
-        assertEquals(InterviewStep.OptionalGate, next)
+        assertEquals(InterviewStep.Portrait, next)
         val steps = InterviewFlow.stepsFor(after, false, false)
         assertFalse(InterviewStep.GoalPath in steps)
         assertEquals(InterviewStep.Portrait, steps.last())
     }
 
     @Test
-    fun optionalGateNoGoesStraightToPortrait() {
-        val next = InterviewFlow.nextStep(
-            InterviewStep.OptionalGate, filled(),
-            complement = false, optionalAccepted = false
+    fun minimalInterviewOnlyAsksWhatItCannotObserve() {
+        val steps = InterviewFlow.stepsFor(
+            filled(), complement = false, optionalAccepted = true
         )
-        assertEquals(InterviewStep.Portrait, next)
-        val yes = InterviewFlow.nextStep(
-            InterviewStep.OptionalGate, filled(),
-            complement = false, optionalAccepted = true
+        // Objetivo, renda, vales, já caiu/saldo, cartão, meta+caminho.
+        assertEquals(
+            listOf(
+                InterviewStep.Welcome, InterviewStep.Objective,
+                InterviewStep.Income, InterviewStep.Vouchers,
+                InterviewStep.ReceivedBalance, InterviewStep.Card,
+                InterviewStep.Goal, InterviewStep.GoalPath,
+                InterviewStep.Portrait
+            ),
+            steps
         )
-        assertEquals(InterviewStep.BillsDetail, yes)
+        // Comida/feira/lanche/hábitos: aprende pelo uso.
+        assertFalse(InterviewStep.DailyFood in steps)
+        assertFalse(InterviewStep.Fair in steps)
+        assertFalse(InterviewStep.SnacksDelivery in steps)
+        assertFalse(InterviewStep.Habit in steps)
+        assertFalse(InterviewStep.OptionalGate in steps)
     }
 
     @Test
@@ -153,33 +163,12 @@ class InterviewFlowTest {
     }
 
     @Test
-    fun complementNoAlsoAdvances() {
-        val a = filled()
+    fun complementGoesStraightToPortrait() {
+        // Quem já fez a entrevista não refaz nem complementa.
         assertEquals(
-            InterviewStep.Fair,
-            InterviewFlow.nextStep(
-                InterviewStep.DailyFood,
-                InterviewFlow.applyNo(InterviewStep.DailyFood, a),
-                complement = true, optionalAccepted = false
-            )
-        )
-        // Complemento com meta: caminho da meta -> objetivo.
-        assertEquals(
-            InterviewStep.Objective,
-            InterviewFlow.nextStep(
-                InterviewStep.GoalPath, a,
-                complement = true, optionalAccepted = false
-            )
-        )
-        // Complemento sem meta: "não" na meta -> gate -> retrato.
-        val noGoal = InterviewFlow.applyNo(
-            InterviewStep.Goal, a.copy(hasGoal = false)
-        )
-        assertEquals(
-            InterviewStep.OptionalGate,
-            InterviewFlow.nextStep(
-                InterviewStep.Goal, noGoal,
-                complement = true, optionalAccepted = false
+            listOf(InterviewStep.Welcome, InterviewStep.Portrait),
+            InterviewFlow.stepsFor(
+                filled(), complement = true, optionalAccepted = false
             )
         )
     }
@@ -195,7 +184,7 @@ class InterviewFlowTest {
             InterviewFlow.applyNo(InterviewStep.SnacksDelivery, a), after
         )
         assertEquals(
-            InterviewStep.Transport,
+            InterviewStep.Portrait,
             InterviewFlow.nextStep(
                 InterviewStep.SnacksDelivery, after,
                 complement = false, optionalAccepted = false
@@ -207,7 +196,7 @@ class InterviewFlowTest {
         )
         assertFalse(noCard.hasCard)
         assertEquals(
-            InterviewStep.Debt,
+            InterviewStep.Goal,
             InterviewFlow.nextStep(
                 InterviewStep.Card, noCard,
                 complement = false, optionalAccepted = false
@@ -246,7 +235,7 @@ class InterviewFlowTest {
         assertEquals(InterviewStep.Objective, steps[1])
         assertEquals(InterviewStep.Portrait, steps.last())
         // Enxuta: boas-vindas + perguntas + gate + retrato.
-        assertTrue("telas demais: ${steps.size}", steps.size <= 17)
+        assertTrue("telas demais: ${steps.size}", steps.size <= 9)
     }
 
     @Test

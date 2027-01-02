@@ -54,7 +54,7 @@ class InterviewViewModel(application: Application) : AndroidViewModel(applicatio
     /** Voz da entrevista ligada/desligada (botão de som e Configurações). */
     val voiceEnabled: StateFlow<Boolean> = settings.voiceInterviewEnabled
         .let { flow ->
-            val state = MutableStateFlow(true)
+            val state = MutableStateFlow(false)
             viewModelScope.launch { flow.collect { state.value = it } }
             state.asStateFlow()
         }
@@ -83,8 +83,8 @@ class InterviewViewModel(application: Application) : AndroidViewModel(applicatio
                     val hasData = saved.salary > 0 || saved.extraIncome > 0 ||
                         saved.housing > 0 || saved.groceries > 0 ||
                         saved.hasGoal
-                    _complementMode.value =
-                        hasData && saved.interviewVersion < 2
+                    // 1.5.0: quem já fez não refaz nem complementa.
+                    _complementMode.value = false
                 }
             }
             _loaded.value = true
@@ -180,17 +180,20 @@ class InterviewViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _saving.value = true
             try {
-                val current = _answers.value.copy(interviewVersion = 2)
+                val current = _answers.value.copy(interviewVersion = 3)
                 settings.setInterviewJson(gson.toJson(current))
                 repo.syncInterview(current, applyBudgets, applyGoal)
                 // A planilha já nasce montada a partir da entrevista.
                 settings.setSpreadsheetJson(
                     gson.toJson(InterviewLogic.toSpreadsheet(current))
                 )
-                settings.setInitialBalance(current.initialBalance)
+                // Não destrói saldo conferido pelo extrato.
+                if (settings.balanceAnchorLabel.first().isBlank()) {
+                    settings.setInitialBalance(current.initialBalance)
+                }
                 settings.setSpreadsheetDone(true)
                 settings.setInterviewDone(true)
-                settings.setInterviewVersion(2)
+                settings.setInterviewVersion(3)
                 onDone()
             } finally {
                 _saving.value = false

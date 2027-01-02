@@ -8,20 +8,26 @@
 
 ## Posicionamento (uma frase)
 
-O assistente financeiro que te conhece por conversa, sabe quanto
-você tem e quanto falta entrar, e guarda seus dados só no seu
-celular.
+O assistente financeiro que observa seu dinheiro em vez de te
+interrogar: sabe quanto você tem, quanto falta entrar e o que vem
+pela frente — e guarda seus dados só no seu celular.
 
 ## Diferenciais frente ao mercado
 
-- **Entrevista conversada com voz** (uma pergunta por tela, com
-  opção "não" de verdade) em vez de formulário/cadastro manual —
-  Mobills/Organizze pedem lançamento e categorização na mão.
+- **Observa em vez de perguntar**: notificações do banco em tempo
+  real + importação de extrato OFX/CSV com prévia e dedup, sem
+  conectar em servidor nenhum. Entrevista mínima (só o que não dá
+  para observar) em vez de questionário — Mobills/Organizze pedem
+  lançamento e categorização na mão; Pierre conecta via Open
+  Finance, mas os dados vivem no servidor dele.
 - **Renda por fonte com "já caiu / falta cair"**: salário, vale
   alimentação, bicos — o app sabe quanto a pessoa tem agora e o
   que ainda entra no mês.
-- **Cartão já gasto entendido**: limite, fatura atual, parcelas
-  futuras e limite livre de verdade.
+- **Cartão já gasto entendido e sem dupla contagem**: limite,
+  fatura atual, parcelas futuras, limite livre de verdade — e
+  pagar a fatura nunca conta como gasto de novo.
+- **Agentes que avisam sozinhos**: Vigia de cobranças, do futuro e
+  do padrão, um aviso por vez, linguagem sem culpa.
 - **Privacidade local**: dados só no aparelho, sem conta e sem
   servidor; IA opcional com a chave da própria pessoa. Concorrentes
   (assinatura + nuvem) guardam os dados fora do celular.

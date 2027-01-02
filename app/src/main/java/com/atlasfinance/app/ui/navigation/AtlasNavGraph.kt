@@ -30,6 +30,7 @@ import com.atlasfinance.app.ui.screens.reports.ReportsScreen
 import com.atlasfinance.app.AtlasApplication
 import com.atlasfinance.app.ui.screens.settings.SettingsScreen
 import com.atlasfinance.app.ui.screens.interview.InterviewScreen
+import com.atlasfinance.app.ui.screens.observe.ObserveScreen
 import com.atlasfinance.app.ui.screens.spreadsheet.SpreadsheetScreen
 import kotlinx.coroutines.flow.combine
 import com.atlasfinance.app.ui.screens.tools.ToolsScreen
@@ -49,6 +50,7 @@ sealed class Screen(val route: String, val title: String, val selectedIcon: Imag
     data object Tools : Screen("tools", "Ferramentas", Icons.Filled.Build, Icons.Outlined.Build)
     data object Spreadsheet : Screen("planilha", "Minha planilha", Icons.Filled.TableChart, Icons.Outlined.TableChart)
     data object Interview : Screen("entrevista", "Meu perfil financeiro", Icons.Filled.Psychology, Icons.Outlined.Psychology)
+    data object Observe : Screen("observar", "Observar meu dinheiro", Icons.Filled.Visibility, Icons.Outlined.Visibility)
 }
 
 val bottomNavItems = listOf(
@@ -178,6 +180,9 @@ fun AtlasNavGraph() {
                     },
                     onNavigateToAi = {
                         navController.navigate(Screen.Ai.route)
+                    },
+                    onNavigateToObserve = {
+                        navController.navigate(Screen.Observe.route)
                     }
                 )
             }
@@ -198,8 +203,12 @@ fun AtlasNavGraph() {
                     onOpenCards = { navController.navigate(Screen.Cards.route) },
                     onOpenPlanning = { navController.navigate(Screen.Planning.route) },
                     onOpenReports = { navController.navigate(Screen.Reports.route) },
+                    onOpenObserve = { navController.navigate(Screen.Observe.route) },
                     simpleMode = simpleMode
                 )
+            }
+            composable(Screen.Observe.route) {
+                ObserveScreen(onBack = { navController.popBackStack() })
             }
             composable(Screen.Reports.route) { ReportsScreen(onBack = { navController.popBackStack() }) }
             composable(Screen.Settings.route) {

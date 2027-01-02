@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.map
 import com.atlasfinance.app.util.FinanceInsights
 import com.atlasfinance.app.util.InterviewAnswers
 import com.atlasfinance.app.util.InterviewLogic
+import com.atlasfinance.app.util.Ledger
 import com.atlasfinance.app.util.SpreadsheetData
+import com.atlasfinance.app.util.StatementImport
 
 class FinanceRepository(
     private val database: com.atlasfinance.app.data.local.AtlasDatabase,
@@ -62,36 +64,65 @@ class FinanceRepository(
         }
     }
 
-    /** Soma (+1) ou reverte (-1) o efeito da despesa na fatura do cartão. */
+    /**
+     * Efeito no cartão: compra no crédito (+1) soma na fatura;
+     * pagamento de fatura (TRANSFER) baixa a fatura e libera limite.
+     * Reverter (-1) desfaz exatamente o mesmo efeito. Pagar fatura
+     * nunca vira despesa (ver Ledger).
+     */
     private suspend fun applyCardEffect(tx: TransactionEntity, sign: Int) {
-        if (tx.type != "EXPENSE" || tx.amount <= 0) return
+        if (tx.amount <= 0) return
+        val isPurchase = tx.type == "EXPENSE"
+        val isPayment = Ledger.isInvoicePayment(tx)
+        if (!isPurchase && !isPayment) return
         val cards = creditCardDao.getAll().first()
         val card = cards.firstOrNull { c ->
             tx.accountOrCard?.equals(c.name, ignoreCase = true) == true
-        } ?: if (tx.category == "Cartão de crédito" && cards.size == 1) {
+        } ?: if ((tx.category == "Cartão de crédito" || isPayment) &&
+            cards.size == 1
+        ) {
             cards.first()
         } else {
             null
         } ?: return
-        val newInvoice = (card.currentInvoice + sign * tx.amount)
-            .coerceAtLeast(0.0)
+        val delta = if (isPurchase) sign * tx.amount else -sign * tx.amount
+        val newInvoice = (card.currentInvoice + delta).coerceAtLeast(0.0)
+        // Parcela futura baixada ao quitar a fatura: registrada nas
+        // notas do pagamento para reverter ao editar/excluir.
+        val futureInstallment = tx.notes
+            ?.substringAfter("futureInstallment=", "")
+            ?.substringBefore(";")
+            ?.toDoubleOrNull() ?: 0.0
+        val newFutureTotal = if (isPayment && futureInstallment > 0) {
+            (card.futureInstallmentsTotal - sign * futureInstallment)
+                .coerceAtLeast(0.0)
+        } else {
+            card.futureInstallmentsTotal
+        }
+        val newFutureCount = if (isPayment && futureInstallment > 0) {
+            (card.futureInstallmentsCount - sign).coerceAtLeast(0)
+        } else {
+            card.futureInstallmentsCount
+        }
         creditCardDao.update(
             card.copy(
                 currentInvoice = newInvoice,
-                // Limite livre real: limite - fatura - parcelas futuras.
-                // Sem clamp: negativo mostra o estouro.
+                futureInstallmentsTotal = newFutureTotal,
+                futureInstallmentsCount = newFutureCount,
                 availableLimit = if (card.limitAmount > 0) {
-                    card.limitAmount - newInvoice -
-                        card.futureInstallmentsTotal
+                    card.limitAmount - newInvoice - newFutureTotal
                 } else {
-                    card.availableLimit - sign * tx.amount
+                    card.availableLimit - delta
                 }
             )
         )
     }
 
     private fun requireValidTransaction(tx: TransactionEntity) {
-        require(tx.type == "INCOME" || tx.type == "EXPENSE") { "Tipo inválido" }
+        require(
+            tx.type == "INCOME" || tx.type == "EXPENSE" ||
+                tx.type == Ledger.TYPE_TRANSFER
+        ) { "Tipo inválido" }
         require(tx.amount.isFinite() && tx.amount >= 0) { "Valor inválido" }
         require(tx.date > 0) { "Data inválida" }
     }
@@ -124,10 +155,19 @@ class FinanceRepository(
     fun getTotalIncome(): Flow<Double> = transactionDao.getTotalIncome().map { it ?: 0.0 }
     fun getTotalExpense(): Flow<Double> = transactionDao.getTotalExpense().map { it ?: 0.0 }
 
+    /**
+     * Saldo em dinheiro das movimentações (sem o saldo inicial):
+     * receita entra, despesa fora do cartão sai, compra no cartão
+     * não sai da conta agora e pagamento de fatura sai. Ver Ledger.
+     */
     fun getBalance(): Flow<Double> = combine(
-        getTotalIncome(),
-        getTotalExpense()
-    ) { income, expense -> income - expense }
+        transactionDao.getAll(),
+        creditCardDao.getAll()
+    ) { transactions, cards ->
+        transactions.sumOf {
+            Ledger.cashEffect(it, cards.map { card -> card.name })
+        }
+    }
 
     // Debts
     fun getAllDebts(): Flow<List<DebtEntity>> = debtDao.getAll()
@@ -175,10 +215,10 @@ class FinanceRepository(
     suspend fun deleteCard(card: CreditCardEntity) = creditCardDao.delete(card)
 
     /**
-     * Registra pagamento da fatura: reduz a fatura atual e libera
-     * limite na mesma hora. Não cria despesa nova (as compras já
-     * foram lançadas quando aconteceram — pagar não é gastar de novo).
-     * Parcelas futuras viram fatura dos próximos meses: ao pagar,
+     * Registra pagamento da fatura como TRANSFERÊNCIA: baixa a
+     * fatura, libera limite e sai do dinheiro em conta — mas NÃO é
+     * gasto novo (as compras já contaram quando aconteceram).
+     * Parcelas futuras viram fatura dos próximos meses: ao quitar,
      * uma parcela média sai do comprometido futuro.
      */
     suspend fun payCardInvoice(card: CreditCardEntity, amount: Double) {
@@ -186,35 +226,84 @@ class FinanceRepository(
         database.withTransaction {
             val current = creditCardDao.getAll().first()
                 .firstOrNull { it.id == card.id } ?: return@withTransaction
-            val newInvoice = (current.currentInvoice - amount).coerceAtLeast(0.0)
-            val installment = if (current.futureInstallmentsCount > 0) {
-                current.futureInstallmentsTotal / current.futureInstallmentsCount
+            val paidFull = amount >= current.currentInvoice &&
+                current.currentInvoice > 0
+            val installment = if (paidFull &&
+                current.futureInstallmentsCount > 0
+            ) {
+                current.futureInstallmentsTotal /
+                    current.futureInstallmentsCount
             } else {
                 0.0
             }
-            val paidFull = amount >= current.currentInvoice
-            val newFutureTotal = if (paidFull) {
-                (current.futureInstallmentsTotal - installment).coerceAtLeast(0.0)
-            } else {
-                current.futureInstallmentsTotal
-            }
-            val newFutureCount = if (paidFull && current.futureInstallmentsCount > 0) {
-                current.futureInstallmentsCount - 1
-            } else {
-                current.futureInstallmentsCount
-            }
-            creditCardDao.update(
-                current.copy(
-                    currentInvoice = newInvoice,
-                    futureInstallmentsTotal = newFutureTotal,
-                    futureInstallmentsCount = newFutureCount,
-                    availableLimit = if (current.limitAmount > 0) {
-                        current.limitAmount - newInvoice - newFutureTotal
-                    } else {
-                        current.availableLimit + amount
-                    }
+            insertTransaction(
+                TransactionEntity(
+                    type = Ledger.TYPE_TRANSFER,
+                    amount = amount,
+                    description = "Pagamento da fatura ${current.name}",
+                    category = Ledger.INVOICE_PAYMENT_CATEGORY,
+                    date = System.currentTimeMillis(),
+                    accountOrCard = current.name,
+                    reviewed = true,
+                    notes = "Pagamento de fatura (não é gasto novo)" +
+                        if (installment > 0) {
+                            ";futureInstallment=$installment"
+                        } else {
+                            ""
+                        }
                 )
             )
+        }
+    }
+
+    /**
+     * Importa as movimentações novas da prévia do extrato, numa
+     * transação só. Duplicados já foram marcados na prévia e não
+     * entram. Pagamento de fatura importado vira transferência e
+     * baixa a fatura do cartão (único, ou pelo nome na descrição).
+     * Retorna quantas entraram.
+     */
+    suspend fun importStatement(
+        preview: StatementImport.Preview,
+        includeDuplicates: Boolean = false
+    ): Int {
+        val fresh = if (includeDuplicates) {
+            preview.items
+        } else {
+            preview.items.filter { !it.duplicate }
+        }
+        if (fresh.isEmpty()) return 0
+        return database.withTransaction {
+            // Revalida na confirmação: notificação que chegou com a
+            // prévia aberta não entra duplicada.
+            val existingNow = transactionDao.getAll().first().toMutableList()
+            val cards = creditCardDao.getAll().first()
+            var inserted = 0
+            for (previewItem in fresh) {
+                val item = previewItem.item
+                if (!includeDuplicates &&
+                    existingNow.any {
+                        StatementImport.isDuplicate(item, it)
+                    }
+                ) {
+                    continue
+                }
+                val cardName = if (item.type == Ledger.TYPE_TRANSFER) {
+                    cards.firstOrNull { card ->
+                        FinanceInsights.normalizeText(item.description)
+                            .contains(
+                                FinanceInsights.normalizeText(card.name)
+                            )
+                    }?.name ?: cards.singleOrNull()?.name
+                } else {
+                    null
+                }
+                val tx = item.toTransaction(cardName)
+                insertTransaction(tx)
+                existingNow += tx
+                inserted++
+            }
+            inserted
         }
     }
 

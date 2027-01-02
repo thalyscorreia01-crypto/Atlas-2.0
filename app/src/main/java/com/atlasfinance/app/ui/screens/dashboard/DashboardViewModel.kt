@@ -9,6 +9,8 @@ import com.atlasfinance.app.util.Automation
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -17,7 +19,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val app = application as AtlasApplication
     private val repo = app.financeRepository
 
-    val balance: StateFlow<Double> = repo.getBalance()
+    /** Saldo em dinheiro já com o saldo inicial/conferido. */
+    val balance: StateFlow<Double> = combine(
+        repo.getBalance(), app.settingsRepository.initialBalance
+    ) { movement, initial -> movement + initial }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val income: StateFlow<Double> = repo.getTotalIncome()
@@ -52,13 +57,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         .map { it.isNotBlank() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    /** Fez a entrevista antiga: convidar a complementar o que falta. */
-    val needsInterviewComplement = combine(
-        app.settingsRepository.interviewDone,
-        app.settingsRepository.interviewVersion,
-        app.settingsRepository.interviewJson
-    ) { done, version, json -> done && version < 2 && json.isNotBlank() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    /** 1.5.0: sem card de complemento — entrevista mínima, sem
+     * interrogatório. O app aprende pelo uso. */
+    val needsInterviewComplement: StateFlow<Boolean> =
+        MutableStateFlow(false).asStateFlow()
 
     /** Marca renda esperada como recebida (um toque, sem duplicar). */
     fun markIncomeReceived(bill: com.atlasfinance.app.data.local.entity.BillEntity) {
@@ -72,6 +74,29 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /** Fechamento automático do mês anterior (texto, pode ser vazio). */
+    val balanceAnchorLabel = app.settingsRepository.balanceAnchorLabel
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    /** Agentes ligados (Vigia de cobranças/futuro/padrão). */
+    val enabledAgents = combine(
+        app.settingsRepository.agentChargesEnabled,
+        app.settingsRepository.agentFutureEnabled,
+        app.settingsRepository.agentPatternEnabled
+    ) { charges, future, pattern ->
+        buildSet {
+            if (charges) add(com.atlasfinance.app.util.Agents.CHARGES)
+            if (future) add(com.atlasfinance.app.util.Agents.FUTURE)
+            if (pattern) add(com.atlasfinance.app.util.Agents.PATTERN)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val dismissedAgents = app.settingsRepository.dismissedAgents
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun dismissAgent(id: String) {
+        viewModelScope.launch { app.settingsRepository.dismissAgent(id) }
+    }
+
     val monthCloseText = app.settingsRepository.monthCloseText
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 

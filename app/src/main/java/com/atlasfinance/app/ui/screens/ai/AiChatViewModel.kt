@@ -65,13 +65,55 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 chatDao.insert(ChatMessageEntity(role = "user", content = text))
                 // Build financial context
-                val balance = financeRepo.getBalance().first()
+                val balance = financeRepo.getBalance().first() +
+                    settingsRepo.initialBalance.first()
                 val income = financeRepo.getTotalIncome().first()
                 val expense = financeRepo.getTotalExpense().first()
                 val transactions = financeRepo.getAllTransactions().first()
                 val debts = financeRepo.getAllDebts().first()
                 val cards = financeRepo.getAllCards().first()
                 val goals = financeRepo.getAllGoals().first()
+
+                // Conversa simples com dados reais, sem IA: as
+                // perguntas mais comuns são respondidas no aparelho,
+                // com números conferíveis, mesmo sem chave.
+                val localAnswer = com.atlasfinance.app.util.LocalChat
+                    .answer(
+                        text,
+                        transactions,
+                        financeRepo.getAllBills().first(),
+                        cards,
+                        financeRepo.getAllBudgets().first(),
+                        settingsRepo.initialBalance.first()
+                    )
+                if (localAnswer != null &&
+                    !aiService.isConfigured()
+                ) {
+                    chatDao.insert(
+                        ChatMessageEntity(
+                            role = "assistant", content = localAnswer
+                        )
+                    )
+                    return@launch
+                }
+                if (localAnswer != null &&
+                    com.atlasfinance.app.util.FinanceInsights
+                        .normalizeText(text) in
+                    com.atlasfinance.app.util.LocalChat.suggestions
+                        .map {
+                            com.atlasfinance.app.util.FinanceInsights
+                                .normalizeText(it)
+                        }
+                ) {
+                    // Pergunta pronta: resposta local exata, sem
+                    // gastar a IA nem arriscar número inventado.
+                    chatDao.insert(
+                        ChatMessageEntity(
+                            role = "assistant", content = localAnswer
+                        )
+                    )
+                    return@launch
+                }
 
                 val context = AiService.buildFinancialContext(
                     balance, income, expense, transactions, debts, cards, goals
@@ -84,7 +126,21 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         chatDao.insert(ChatMessageEntity(role = "assistant", content = reply))
                     },
                     onFailure = { e ->
-                        _error.value = e.message ?: "Erro ao consultar a IA"
+                        if (localAnswer != null) {
+                            // IA falhou: entrega a resposta local
+                            // pronta em vez de só mostrar erro.
+                            viewModelScope.launch {
+                                chatDao.insert(
+                                    ChatMessageEntity(
+                                        role = "assistant",
+                                        content = localAnswer
+                                    )
+                                )
+                            }
+                        } else {
+                            _error.value = e.message
+                                ?: "Erro ao consultar a IA"
+                        }
                     }
                 )
             } catch (e: Exception) {

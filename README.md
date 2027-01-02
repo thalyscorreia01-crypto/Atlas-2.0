@@ -2,7 +2,7 @@
 
 Assistente financeiro pessoal inteligente, analítico e estratégico para Android.
 
-**Versão:** 1.4.1  
+**Versão:** 1.5.0  
 **Linguagem:** Kotlin  
 **UI:** Jetpack Compose + Material 3 (tema dark vibrante: azul-noite, verde neon, ciano e violeta)  
 **Arquitetura:** MVVM + Room + DataStore + Retrofit  
@@ -10,6 +10,51 @@ Assistente financeiro pessoal inteligente, analítico e estratégico para Androi
 ---
 
 ## Funcionalidades implementadas
+
+### 0. Observar em vez de perguntar (novo na 1.5.0)
+- **Cartão correto na raiz** (`Ledger`): compra no cartão é o gasto,
+  no momento da compra e na categoria certa. Pagar a fatura é
+  transferência — baixa o dinheiro da conta e libera limite, sem
+  entrar em total de despesa, orçamento, retrato, teto ou previsão.
+  Compra de R$ 100 + pagamento de R$ 100 = R$ 100 de gasto no mês.
+  O saldo estimado é saldo em dinheiro: compra no cartão não baixa
+  a conta; o pagamento da fatura baixa.
+- **Importar extrato do banco (OFX/CSV)**: o "Open Finance possível"
+  sem instituição regulada nem agregador pago. Prévia antes de
+  confirmar ("achei 42 movimentações, 3 já existiam"), dedup contra
+  notificação/manual/importação anterior, categorização que aprende
+  do histórico, pagamento de fatura importado vira transferência e
+  o saldo do extrato ancora o saldo estimado ("saldo conferido em
+  02/01 pelo extrato"). Tudo no aparelho; o arquivo nunca sai daqui.
+  PDF não é aceito (cada banco monta o seu; sem biblioteca pesada
+  não dá para ler com segurança) — a tela explica e pede OFX/CSV.
+- **Por que não conecta direto no banco**: tela clara, sem
+  juridiquês — Open Finance exige instituição regulada ou
+  intermediário pago (ex.: Pierre/CloudWalk); o Atlas não finge.
+  No lugar: notificações em tempo real + extrato importado +
+  agentes, com dados só no celular como diferencial.
+- **Agentes nomeados** (ligáveis/desligáveis, um aviso por vez, sem
+  spam e sem culpa): Vigia de cobranças (duplicada, assinatura
+  esquecida, preço que subiu), Vigia do futuro (o que sai nos
+  próximos dias, com total) e Vigia do padrão (gasto fora do
+  normal, categoria estourando antes do fim do mês).
+- **Conversa simples com dados reais**: "tô gastando muito?",
+  "quanto gastei com comida?", "o que vai sair da minha conta?" —
+  respondidas no aparelho com números conferíveis, mesmo sem chave
+  de IA. Perguntas prontas na tela da IA; com a chave da pessoa, a
+  IA responde o resto.
+- **Entrevista mínima de verdade**: só objetivo, rendas e o que já
+  caiu, saldo de hoje, cartão já gasto e meta com caminho. Comida,
+  feira, lanche e hábitos o app aprende pelo uso. Quem já fez não
+  refaz nem complementa.
+- **Voz honesta**: desligada por padrão na entrevista (a voz
+  gratuita do Android é robótica); texto e botões são o caminho
+  principal, responder falando continua disponível para quem
+  quiser. Voz neural futura entraria com a chave de IA da própria
+  pessoa, sem custo embutido nem chave no código.
+- **Futuro mapeado**: "o que vem pela frente" com parcelas,
+  assinaturas, boletos e faturas dos próximos 60 dias, total por
+  mês, e o teto de hoje já desconta o comprometido do mês.
 
 ### 0. Conversa de verdade, voz natural e cara de produto (novo na 1.4.1)
 - **Posicionamento em uma frase**: o assistente financeiro que te
